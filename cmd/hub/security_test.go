@@ -17,6 +17,7 @@ import (
 	"github.com/ourchive/ourchive/internal/auth"
 	"github.com/ourchive/ourchive/internal/db"
 	"github.com/ourchive/ourchive/internal/events"
+	"github.com/ourchive/ourchive/internal/hubidentity"
 	"github.com/ourchive/ourchive/internal/settings"
 	"github.com/ourchive/ourchive/internal/shares"
 	"github.com/ourchive/ourchive/internal/tunnel"
@@ -59,6 +60,12 @@ func setupTestHub(t *testing.T) (*hubApp, http.Handler) {
 		shareHost:     "s.localhost",
 		shareBaseURL:  "http://s.localhost:8080",
 	}
+	_, hubKey, _ := ed25519.GenerateKey(rand.Reader)
+	idSvc, err := hubidentity.New(store, authSvc, hubKey)
+	if err != nil {
+		t.Fatalf("hubidentity.New: %v", err)
+	}
+	app.identitySvc = idSvc
 
 	mux := http.NewServeMux()
 	app.registerSystemRoutes(mux)
@@ -68,6 +75,7 @@ func setupTestHub(t *testing.T) (*hubApp, http.Handler) {
 	app.registerShareRoutes(mux)
 	app.registerComputeRoutes(mux)
 	app.registerClientRoutes(mux)
+	app.registerIdentityRoutes(mux)
 	return app, mux
 }
 

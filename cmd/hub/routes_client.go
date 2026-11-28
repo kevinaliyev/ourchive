@@ -15,8 +15,9 @@ import (
 
 // clientAPIVersion is reported by /api/health so the desktop client, which bundles its own copy of
 // the web UI, can tell when it is talking to a hub it does not understand. Bump it only for
-// breaking API changes.
-const clientAPIVersion = 1
+// breaking API changes, together with clientcore.APIVersion (the app requires an exact match).
+// 2: hub identity (hub_id/hub_pubkey in /api/health, /api/identity/*).
+const clientAPIVersion = 2
 
 // clientAuthScheme is the URL scheme the desktop client registers with the OS.
 const clientAuthScheme = "ourchive"

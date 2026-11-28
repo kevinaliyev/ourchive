@@ -283,8 +283,7 @@ func (s *Service) RevokeInviteKey(ctx context.Context, viewer *User, keyID strin
 // RedeemInviteAndRegister validates an invite key, atomically consumes one use, creates the user
 // with invited_by & invite_key_id lineage, and optionally adds them to the invite's group.
 func (s *Service) RedeemInviteAndRegister(ctx context.Context, code, email, username, displayName, password, identityMode string) (*User, string, error) {
-	normCode := normalizeInviteCode(code)
-	if normCode == "" {
+	if normalizeInviteCode(code) == "" {
 		return nil, "", ErrInvalidInvite
 	}
 	normEmail, normUsername, err := ValidateIdentity(email, username, identityMode)
@@ -307,7 +306,44 @@ func (s *Service) RedeemInviteAndRegister(ctx context.Context, code, email, user
 	if err != nil {
 		return nil, "", err
 	}
+	return s.redeemInvite(ctx, code, normEmail, normUsername, displayName, hash, nil)
+}
 
+// RedeemInviteForIdentity redeems an invite for a person joining from the app with an account
+// key. The user has no hub password. extra runs inside the same transaction after the user row
+// is inserted (to store the account key, device and roster); if it fails nothing is kept.
+func (s *Service) RedeemInviteForIdentity(ctx context.Context, code, email, displayName string, extra func(tx *sql.Tx, userID string) error) (*User, string, error) {
+	if normalizeInviteCode(code) == "" {
+		return nil, "", ErrInvalidInvite
+	}
+	normEmail, err := NormalizeEmail(email)
+	if err != nil {
+		return nil, "", err
+	}
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		displayName = strings.Split(normEmail, "@")[0]
+	}
+	if len(displayName) > 128 {
+		return nil, "", errors.New("display name is too long")
+	}
+	return s.redeemInvite(ctx, code, normEmail, "", displayName, "", extra)
+}
+
+// NormalizeEmail lower-cases and checks an email address used as a login.
+func NormalizeEmail(raw string) (string, error) {
+	e := strings.ToLower(strings.TrimSpace(raw))
+	if e == "" {
+		return "", errors.New("email address is required")
+	}
+	if !strings.Contains(e, "@") || strings.HasSuffix(e, syntheticEmailSuffix) || len(e) > 254 {
+		return "", errors.New("valid email address is required")
+	}
+	return e, nil
+}
+
+func (s *Service) redeemInvite(ctx context.Context, code, normEmail, normUsername, displayName, hash string, extra func(tx *sql.Tx, userID string) error) (*User, string, error) {
+	normCode := normalizeInviteCode(code)
 	tx, err := s.store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", err
@@ -372,6 +408,12 @@ func (s *Service) RedeemInviteAndRegister(ctx context.Context, code, email, user
 			INSERT INTO group_members (group_id, user_id, role) VALUES (?, ?, 'member')
 			ON CONFLICT(group_id, user_id) DO NOTHING
 		`, groupID.String, userID)
+	}
+
+	if extra != nil {
+		if err := extra(tx, userID); err != nil {
+			return nil, "", err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

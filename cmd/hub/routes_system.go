@@ -62,8 +62,11 @@ func (h *hubApp) registerSystemRoutes(appMux *http.ServeMux) {
 
 	// --- Health ---
 	appMux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		hubID, hubPub := h.hubIdentityHealth()
 		writeJSON(w, http.StatusOK, healthResponse{
 			Status:     "ok",
+			HubID:      hubID,
+			HubPubkey:  hubPub,
 			Version:    "0.3.0",
 			APIVersion: clientAPIVersion,
 			HubName:    h.hubName,

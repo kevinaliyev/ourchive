@@ -21,6 +21,7 @@ import (
 	"github.com/ourchive/ourchive/internal/db"
 	"github.com/ourchive/ourchive/internal/events"
 	"github.com/ourchive/ourchive/internal/handoff"
+	"github.com/ourchive/ourchive/internal/hubidentity"
 	"github.com/ourchive/ourchive/internal/settings"
 	"github.com/ourchive/ourchive/internal/shares"
 	"github.com/ourchive/ourchive/internal/tunnel"
@@ -33,8 +34,11 @@ type healthResponse struct {
 	// APIVersion lets the desktop client detect a hub it does not understand.
 	APIVersion int    `json:"api_version"`
 	HubName    string `json:"hub_name"`
-	ShareHost  string `json:"share_host"`
-	Time       string `json:"time"`
+	// HubID and HubPubkey let the app pin this hub on first join and check it on every connection.
+	HubID     string `json:"hub_id"`
+	HubPubkey string `json:"hub_pubkey"`
+	ShareHost string `json:"share_host"`
+	Time      string `json:"time"`
 }
 
 // hubApp holds the shared control-plane dependencies used across route modules.
@@ -52,6 +56,7 @@ type hubApp struct {
 	shareSvc         *shares.Service
 	clientHandoff    *handoff.Store
 	clientDist       *clientdist.Resolver
+	identitySvc      *hubidentity.Service
 	thumbDir         string
 	webDir           string
 	distDir          string
@@ -98,6 +103,16 @@ func main() {
 	defer store.Close()
 
 	authSvc := auth.NewService(store)
+	hubKeyPath := envOr("OURCHIVE_HUB_KEY_PATH", filepath.Join(filepath.Dir(dbPath), "hub_identity.key"))
+	hubKey, err := hubidentity.LoadOrCreateKey(hubKeyPath)
+	if err != nil {
+		log.Fatalf("failed to load hub identity key: %v", err)
+	}
+	identitySvc, err := hubidentity.New(store, authSvc, hubKey)
+	if err != nil {
+		log.Fatalf("failed to start hub identity: %v", err)
+	}
+	log.Printf("hub id %s (key %s)", identitySvc.HubID(), hubKeyPath)
 	broker := tunnel.NewBroker(store)
 	tagStore := vfs.NewTagStore(store)
 	settingsStore := settings.NewStore(ctx, store)
@@ -149,6 +164,7 @@ func main() {
 		publicHubURL:     publicHubURL,
 		agentDownloadURL: agentDownloadURL,
 		agentManifestURL: agentManifestURL,
+		identitySvc:      identitySvc,
 		clientDist:       clientdist.New(clientdist.Options{Repo: clientRepo, DistDir: distDir}),
 		shareHost:        shareHost,
 		shareBaseURL:     shareBaseURL,
@@ -162,6 +178,7 @@ func main() {
 	hub.registerShareRoutes(appMux)
 	hub.registerComputeRoutes(appMux)
 	hub.registerClientRoutes(appMux)
+	hub.registerIdentityRoutes(appMux)
 
 	// --- Single-Process Production Web UI Serving (OURCHIVE_WEB_DIR, default: web/dist) ---
 	if info, err := os.Stat(filepath.Join(webDir, "index.html")); err == nil && !info.IsDir() {

@@ -361,7 +361,12 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 			ActorLabel: u.Label(),
 			IPAddress:  audit.ClientIP(r),
 		})
-		writeJSON(w, http.StatusOK, map[string]any{"user": u})
+		resp := map[string]any{"user": u}
+		if !strings.Contains(ident, "@") {
+			// Email is the login (identity design D2). Username sign-in stays for one release.
+			resp["notice"] = "Signing in with a username is going away. Use your email address next time."
+		}
+		writeJSON(w, http.StatusOK, resp)
 	})
 
 	appMux.HandleFunc("POST /api/auth/register", func(w http.ResponseWriter, r *http.Request) {

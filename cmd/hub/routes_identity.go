@@ -1,0 +1,285 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/ourchive/ourchive/internal/audit"
+	"github.com/ourchive/ourchive/internal/auth"
+	"github.com/ourchive/ourchive/internal/hubidentity"
+	"github.com/ourchive/ourchive/internal/identity"
+)
+
+// maxIdentityBody caps identity request bodies (an avatar is at most 256 KiB before base64).
+const maxIdentityBody = 1 << 20
+
+// registerIdentityRoutes adds the identity protocols (docs/identity-and-devices-design.md §8):
+// key sign-in, join, link, device-list updates, move, re-link, and the admin actions.
+func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
+	authSvc := h.authSvc
+	idSvc := h.identitySvc
+	auditSvc := h.auditSvc
+	limiter := h.authLimiter
+
+	limited := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !limiter.Allow(audit.ClientIP(r)) {
+				w.Header().Set("Retry-After", "60")
+				writeError(w, http.StatusTooManyRequests, "too many attempts; please wait a minute")
+				return
+			}
+			next(w, r)
+		}
+	}
+
+	// openSession signs the browser or app in after a successful key protocol.
+	openSession := func(w http.ResponseWriter, r *http.Request, res *hubidentity.SignInResult, action string, status int) {
+		u, err := authSvc.GetUserByID(r.Context(), res.UserID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load user")
+			return
+		}
+		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create session")
+			return
+		}
+		if err := idSvc.TagSession(r.Context(), sid, res.DeviceID); err != nil {
+			_ = authSvc.DeleteSession(r.Context(), sid)
+			writeError(w, http.StatusInternalServerError, "failed to create session")
+			return
+		}
+		auth.SetSessionCookie(w, r, sid, exp)
+		auditSvc.Log(r.Context(), audit.Entry{
+			Category:   audit.CategoryCore,
+			Action:     action,
+			ActorID:    u.ID,
+			ActorLabel: u.Label(),
+			TargetType: "device",
+			TargetID:   res.DeviceID,
+			IPAddress:  audit.ClientIP(r),
+		})
+		writeJSON(w, status, map[string]any{"user": u, "device_id": res.DeviceID})
+	}
+
+	appMux.HandleFunc("POST /api/identity/challenge", limited(func(w http.ResponseWriter, r *http.Request) {
+		nonce, exp, err := idSvc.Challenge(r.Context())
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"nonce": nonce, "expires": exp.Format(time.RFC3339), "hub_id": idSvc.HubID()})
+	}))
+
+	appMux.HandleFunc("POST /api/identity/session", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req hubidentity.SignInRequest
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		res, err := idSvc.SignIn(r.Context(), req)
+		if err != nil {
+			auditSvc.Log(r.Context(), audit.Entry{
+				Category:  audit.CategoryCore,
+				Action:    "identity.signin_failed",
+				Metadata:  map[string]any{"reason": err.Error()},
+				IPAddress: audit.ClientIP(r),
+			})
+			writeIdentityError(w, err)
+			return
+		}
+		openSession(w, r, res, "identity.signin", http.StatusOK)
+	}))
+
+	appMux.HandleFunc("POST /api/identity/join", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req hubidentity.JoinRequest
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		_, res, err := idSvc.Join(r.Context(), req)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		openSession(w, r, res, "identity.joined", http.StatusCreated)
+	}))
+
+	appMux.HandleFunc("POST /api/identity/link", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		me := auth.UserFromContext(r.Context())
+		var req hubidentity.LinkRequest
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		res, err := idSvc.Link(r.Context(), me.ID, req)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		openSession(w, r, res, "identity.linked", http.StatusOK)
+	}))
+
+	appMux.HandleFunc("PUT /api/identity/roster", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Roster identity.Signed `json:"roster"`
+		}
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		roster, err := idSvc.PutRoster(r.Context(), req.Roster)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"version": roster.Version})
+	}))
+
+	appMux.HandleFunc("POST /api/identity/move", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req hubidentity.MoveRequest
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		res, err := idSvc.Move(r.Context(), req)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		openSession(w, r, res, "identity.moved", http.StatusOK)
+	}))
+
+	appMux.HandleFunc("POST /api/identity/relink", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req hubidentity.RelinkRequest
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		res, err := idSvc.Relink(r.Context(), req)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		openSession(w, r, res, "identity.relinked", http.StatusOK)
+	}))
+
+	// --- Avatars ---
+	appMux.HandleFunc("GET /api/users/{id}/avatar", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		data, ct, err := authSvc.Avatar(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, "no avatar")
+			return
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'")
+		_, _ = w.Write(data)
+	}))
+
+	// --- Admin actions (host admins) ---
+	hostAdmin := func(next http.HandlerFunc) http.HandlerFunc {
+		return authSvc.RequireRoles([]string{auth.RoleHostAdmin}, next)
+	}
+	adminAudit := func(r *http.Request, action, targetType, targetID string, meta map[string]any) {
+		me := auth.UserFromContext(r.Context())
+		auditSvc.Log(r.Context(), audit.Entry{
+			Category:   audit.CategoryCore,
+			Action:     action,
+			ActorID:    me.ID,
+			ActorLabel: me.Label(),
+			TargetType: targetType,
+			TargetID:   targetID,
+			Metadata:   meta,
+			IPAddress:  audit.ClientIP(r),
+		})
+	}
+
+	appMux.HandleFunc("PATCH /api/users/{id}/label", hostAdmin(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Label string `json:"label"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		id := r.PathValue("id")
+		if err := authSvc.SetAdminLabel(r.Context(), id, req.Label); err != nil {
+			if errors.Is(err, auth.ErrNotFound) {
+				writeError(w, http.StatusNotFound, "user not found")
+				return
+			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		adminAudit(r, "user.label_updated", "user", id, nil)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}))
+
+	appMux.HandleFunc("GET /api/users/{id}/identity", hostAdmin(func(w http.ResponseWriter, r *http.Request) {
+		info, err := idSvc.ForUser(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	}))
+
+	appMux.HandleFunc("POST /api/users/{id}/identity/keys/{keyId}/revoke", hostAdmin(func(w http.ResponseWriter, r *http.Request) {
+		id, keyID := r.PathValue("id"), r.PathValue("keyId")
+		if err := idSvc.RevokeKey(r.Context(), id, keyID); err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		adminAudit(r, "identity.key_revoked", "account_key", keyID, map[string]any{"user_id": id})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}))
+
+	appMux.HandleFunc("POST /api/users/{id}/identity/devices/{deviceId}/revoke", hostAdmin(func(w http.ResponseWriter, r *http.Request) {
+		id, deviceID := r.PathValue("id"), r.PathValue("deviceId")
+		if err := idSvc.RevokeDevice(r.Context(), id, deviceID); err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		adminAudit(r, "identity.device_revoked", "device", deviceID, map[string]any{"user_id": id})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}))
+
+	appMux.HandleFunc("POST /api/users/{id}/identity/relink-code", hostAdmin(func(w http.ResponseWriter, r *http.Request) {
+		me := auth.UserFromContext(r.Context())
+		id := r.PathValue("id")
+		code, exp, err := idSvc.CreateRelinkCode(r.Context(), id, me.ID)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		adminAudit(r, "identity.relink_code_issued", "user", id, nil)
+		writeJSON(w, http.StatusCreated, map[string]any{"code": code, "expires": exp.Format(time.RFC3339)})
+	}))
+}
+
+func decodeIdentityBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxIdentityBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return false
+	}
+	return true
+}
+
+func writeIdentityError(w http.ResponseWriter, err error) {
+	var pe *hubidentity.Error
+	if errors.As(err, &pe) {
+		writeError(w, pe.Status, pe.Msg)
+		return
+	}
+	log.Printf("identity: %v", err)
+	writeError(w, http.StatusInternalServerError, "identity request failed")
+}
+
+// hubIdentityHealth is added to /api/health so the app can pin the hub (§8.1).
+func (h *hubApp) hubIdentityHealth() (hubID, hubPubkey string) {
+	if h.identitySvc == nil {
+		return "", ""
+	}
+	return h.identitySvc.HubID(), base64.StdEncoding.EncodeToString(h.identitySvc.HubPubkey())
+}

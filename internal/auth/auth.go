@@ -56,6 +56,9 @@ type User struct {
 	CanInvite       bool   `json:"can_invite"`
 	InviteQuota     int    `json:"invite_quota"`
 	CreatedAt       string `json:"created_at"`
+	// AdminLabel is an admin-only note. Only ListUsers (an admin endpoint) fills it in;
+	// it must never be sent to the member it describes.
+	AdminLabel string `json:"admin_label,omitempty"`
 }
 
 // Label returns a human-readable identifier for audit logs.
@@ -471,7 +474,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 		SELECT u.id, u.email, u.username, u.display_name, u.role,
 		       u.invited_by, COALESCE(inv.display_name, ''),
 		       u.invite_key_id, COALESCE(ik.code_prefix, ''),
-		       u.can_invite, u.invite_quota, u.created_at
+		       u.can_invite, u.invite_quota, u.created_at, u.admin_label
 		FROM users u
 		LEFT JOIN users inv ON inv.id = u.invited_by
 		LEFT JOIN invite_keys ik ON ik.id = u.invite_key_id
@@ -490,7 +493,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 		if err := rows.Scan(
 			&u.ID, &rawEmail, &username, &u.DisplayName, &u.Role,
 			&invitedBy, &invitedByName, &inviteKeyID, &inviteKeyPrefix,
-			&canInvite, &u.InviteQuota, &u.CreatedAt,
+			&canInvite, &u.InviteQuota, &u.CreatedAt, &u.AdminLabel,
 		); err != nil {
 			return nil, err
 		}

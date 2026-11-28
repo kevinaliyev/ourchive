@@ -32,7 +32,7 @@ import (
 )
 
 // APIVersion is the hub API version this client understands (see /api/health api_version).
-const APIVersion = 1
+const APIVersion = 2
 
 // Shell is implemented by the native host.
 type Shell interface {
