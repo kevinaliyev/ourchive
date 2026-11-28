@@ -50,6 +50,56 @@ export interface ClientHub {
   active: boolean;
   signed_in: boolean;
   info?: ClientHubInfo;
+  /** This device's identity is on this hub. */
+  identity_linked: boolean;
+}
+
+// ---- Identity (mirrors internal/clientidentity.Status and clientcore.IdentityView) ----
+
+export type IdentityState = "none" | "locked" | "unlocked";
+export type JoinChoice = "ask" | "profile" | "separate";
+
+export interface ClientIdentityHub {
+  hub_id: string;
+  url: string;
+  name: string;
+  joined_at: string;
+  separate_profile: boolean;
+}
+
+export interface ClientPreferences {
+  join_identity: JoinChoice;
+  identity_location: "device" | "offline";
+  keep_unlocked: "ask" | "yes" | "no";
+  missing_grace: string;
+}
+
+export interface ClientIdentity {
+  state: IdentityState;
+  mode?: "password" | "password+secret";
+  profile?: { display_name: string; email: string };
+  hubs: ClientIdentityHub[];
+  /** An unlock key is stored in the OS secure store. */
+  keep_unlocked: boolean;
+  /** This OS lets the app keep the identity unlocked. */
+  secure_store: boolean;
+  device_name: string;
+  preferences: ClientPreferences;
+  preferences_path?: string;
+  notice?: string;
+}
+
+export interface JoinPreview {
+  hub_url: string;
+  hub_name: string;
+  hub_id: string;
+  profile: { display_name: string; email: string };
+  member: boolean;
+}
+
+export interface CreatedIdentity {
+  phrase?: string;
+  secret_key?: string;
 }
 
 export interface ClientDownload {
@@ -75,6 +125,10 @@ export interface ClientState {
   sign_in?: { hub_id: string; pending: boolean; error?: string; at: string };
   pending_enrollment?: { hub_url: string; hub_saved: boolean; received_at: string };
   downloads: ClientDownload[];
+  /** Absent in builds without identities. */
+  identity?: ClientIdentity;
+  /** An invite waiting in the join prompt (from an ourchive://join link or a paste). */
+  pending_join?: { hub_url: string; received_at: string };
 }
 
 let clientState: ClientState | null = null;
@@ -157,12 +211,55 @@ export const clientBridge = {
     post<{ ok: boolean }>("/_client/agent/enrollment", { accept, name, read_only: readOnly }),
   download: (path: string, filename: string) =>
     post<{ started: boolean }>("/_client/download", { path, filename }),
+  linkHub: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/link`),
+  identitySignIn: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/identity-sign-in`),
   saveBlob: (blob: Blob, filename: string) =>
     bridge<{ saved: boolean; path: string }>(`/_client/save-blob?filename=${encodeURIComponent(filename)}`, {
       method: "POST",
       body: blob,
     }),
 };
+
+interface ProfileFields {
+  display_name: string;
+  email: string;
+}
+
+interface NewIdentityFields extends ProfileFields {
+  password: string;
+  use_secret_key: boolean;
+  passphrase: string;
+}
+
+/** The identity part of the bridge (client build only). */
+export const identityBridge = {
+  create: (f: NewIdentityFields) => post<CreatedIdentity>("/_client/identity/create", f),
+  restorePhrase: (f: NewIdentityFields & { phrase: string }) => post<CreatedIdentity>("/_client/identity/restore-phrase", f),
+  /** file is the identity file's bytes, base64-encoded. */
+  restoreFile: (file: string, password: string, secretKey: string) =>
+    post<{ ok: boolean }>("/_client/identity/restore-file", { file, password, secret_key: secretKey }),
+  unlock: (password: string, secretKey: string) => post<{ ok: boolean }>("/_client/identity/unlock", { password, secret_key: secretKey }),
+  lock: () => post<{ ok: boolean }>("/_client/identity/lock"),
+  keepUnlocked: (keep: boolean) => post<{ ok: boolean }>("/_client/identity/keep-unlocked", { keep }),
+  exportFile: () => post<{ saved: boolean; path?: string }>("/_client/identity/export"),
+  updateProfile: (f: ProfileFields) => post<{ ok: boolean }>("/_client/identity/profile", f),
+  setPreference: (key: string, value: string) => post<ClientPreferences>("/_client/preferences", { key, value }),
+  /** With input, holds a new invite; without, previews the one already waiting. */
+  joinPreview: (input = "", hub = "") =>
+    post<{ preview: JoinPreview; remembered: JoinChoice }>("/_client/identity/join/preview", { input, hub }),
+  join: (choice: "profile" | "separate", profile: ProfileFields | null, remember: boolean) =>
+    post<ClientHub>("/_client/identity/join", { choice, profile: profile ?? { display_name: "", email: "" }, remember }),
+  joinCancel: () => post<{ ok: boolean }>("/_client/identity/join/cancel"),
+};
+
+/** Encodes bytes as base64 for the bridge (Go reads JSON strings into []byte that way). */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(out);
+}
 
 /** Opens an http(s) link outside the app: a new tab on the web, the system browser in the client. */
 export function openExternal(url: string): void {

@@ -25,6 +25,7 @@ import (
 	"github.com/ourchive/ourchive/internal/agentcore"
 	"github.com/ourchive/ourchive/internal/agentlog"
 	"github.com/ourchive/ourchive/internal/clientcore"
+	"github.com/ourchive/ourchive/internal/prefs"
 )
 
 // The web UI built with `npm run build:client` in ../web lands here.
@@ -90,6 +91,8 @@ func main() {
 		Enroll:          contributor.enroll,
 		Mobile:          isMobile,
 		ContributorNote: contributor.note,
+		IdentityDir:     filepath.Join(agentcore.ConfigDir(), "identity"),
+		PreferencesPath: prefs.DefaultPath(),
 	})
 	if err != nil {
 		fatalf("could not load the app's saved state: %v", err)

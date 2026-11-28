@@ -18,6 +18,9 @@ type Hub struct {
 	Name    string    `json:"name"`
 	URL     string    `json:"url"`
 	AddedAt time.Time `json:"added_at"`
+	// Identity remembers that this device's identity is on the hub, so the app can say so while
+	// the identity is locked (its own hub list is encrypted). Refreshed on every unlock.
+	Identity bool `json:"identity,omitempty"`
 }
 
 type storedSession struct {
@@ -209,6 +212,22 @@ func (s *HubStore) Remove(id string) error {
 		}
 	}
 	return s.saveLocked()
+}
+
+// SetIdentity records whether this device's identity is on a hub.
+func (s *HubStore) SetIdentity(id string, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.st.Hubs {
+		if s.st.Hubs[i].ID == id {
+			if s.st.Hubs[i].Identity == on {
+				return nil
+			}
+			s.st.Hubs[i].Identity = on
+			return s.saveLocked()
+		}
+	}
+	return ErrUnknownHub
 }
 
 // SetActive selects the hub the UI and proxy talk to.

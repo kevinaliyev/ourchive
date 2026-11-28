@@ -509,3 +509,53 @@ func TestFileVector(t *testing.T) {
 const fileVectorSHA256 = "7c7c816655e131626c8995c186ee4b099ae99a346257708c1818d57d5843582c"
 
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+func TestFileKey(t *testing.T) {
+	id := testIdentity()
+	data, fk, err := SealNew(id, SealOptions{Password: "correct horse battery", KDF: testKDF})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Re-seal after a change without the password.
+	id.Profile.DisplayName = "Ada L."
+	data2, err := fk.Seal(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(data, data2) {
+		t.Fatal("re-seal must use a fresh nonce")
+	}
+	got, err := Open(data2, "correct horse battery", nil)
+	if err != nil || got.Profile.DisplayName != "Ada L." {
+		t.Fatalf("password open after re-seal: %v", err)
+	}
+
+	// The key survives a round trip through the secure-store encoding.
+	raw, _ := fk.MarshalBinary()
+	fk2, err := ParseFileKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fk2.Open(data2); err != nil || got.MasterSecret != id.MasterSecret {
+		t.Fatalf("open with stored key: %v", err)
+	}
+
+	// A key from another file (different salt) is refused before decrypting.
+	other, _ := Seal(id, SealOptions{Password: "correct horse battery", KDF: testKDF})
+	if _, err := fk.Open(other); !errors.Is(err, ErrKeyMismatch) {
+		t.Fatalf("other file: %v", err)
+	}
+
+	// Unlock returns the same key as SealNew.
+	_, fk3, err := Unlock(data, "correct horse battery", nil)
+	if err != nil || !bytes.Equal(fk3.key, fk.key) {
+		t.Fatalf("unlock key: %v", err)
+	}
+	if _, _, err := Unlock(data, "wrong", nil); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	fk.Wipe()
+	if _, err := fk.Seal(id); err == nil {
+		t.Fatal("wiped key still seals")
+	}
+}

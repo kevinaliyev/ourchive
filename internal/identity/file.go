@@ -188,12 +188,19 @@ func seal(rnd io.Reader, id *Identity, opts SealOptions) ([]byte, error) {
 	if _, err := io.ReadFull(rnd, h.Salt); err != nil {
 		return nil, err
 	}
+	key := fileKey(&h, opts.Password, opts.SecretKey)
+	defer clear(key)
+	return sealWithKey(rnd, &h, key, id)
+}
+
+// sealWithKey writes the file for header h with an already-derived key and a fresh nonce.
+func sealWithKey(rnd io.Reader, h *fileHeader, key []byte, id *Identity) ([]byte, error) {
 	nonce := make([]byte, chacha20poly1305.NonceSizeX)
 	if _, err := io.ReadFull(rnd, nonce); err != nil {
 		return nil, err
 	}
 
-	hdr, err := json.Marshal(&h)
+	hdr, err := json.Marshal(h)
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +223,6 @@ func seal(rnd io.Reader, id *Identity, opts SealOptions) ([]byte, error) {
 	}
 	defer clear(plain)
 
-	key := fileKey(&h, opts.Password, opts.SecretKey)
-	defer clear(key)
 	aead, err := chacha20poly1305.NewX(key)
 	if err != nil {
 		return nil, err
@@ -298,9 +303,16 @@ func Open(data []byte, password string, sk *SecretKey) (*Identity, error) {
 	if len(rest) < chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead {
 		return nil, ErrUnlock
 	}
-	nonce, ct := rest[:chacha20poly1305.NonceSizeX], rest[chacha20poly1305.NonceSizeX:]
 	key := fileKey(&h, password, sk)
 	defer clear(key)
+	return openWithKey(ad, rest, key)
+}
+
+func openWithKey(ad, rest, key []byte) (*Identity, error) {
+	if len(rest) < chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead {
+		return nil, ErrUnlock
+	}
+	nonce, ct := rest[:chacha20poly1305.NonceSizeX], rest[chacha20poly1305.NonceSizeX:]
 	aead, err := chacha20poly1305.NewX(key)
 	if err != nil {
 		return nil, err

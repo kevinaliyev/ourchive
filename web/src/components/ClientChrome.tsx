@@ -7,7 +7,7 @@
  * build never renders these components.
  */
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Globe, Monitor, Plus, RefreshCw, X } from "lucide-react";
+import { Check, ChevronDown, Globe, KeyRound, Link2, Monitor, Plus, RefreshCw, X } from "lucide-react";
 import { api } from "../api";
 import {
   AgentHubStatus,
@@ -17,6 +17,7 @@ import {
   clientBridge,
   useClientState,
 } from "../platform";
+import { IdentityLayer, openIdentityPanel } from "./IdentityChrome";
 import { ModalDialog } from "./ModalDialog";
 import { StickyMessage } from "./StickyBannerStack";
 
@@ -49,6 +50,7 @@ export function ClientRoot({ renderApp }: { renderApp: (key: string) => ReactNod
     <>
       {hub ? renderApp(`${hub.id}:${signInEpoch}`) : <ClientWelcome />}
       <EnrollmentPrompt state={st} />
+      <IdentityLayer />
     </>
   );
 }
@@ -129,6 +131,18 @@ export function HubSwitcher() {
                 </span>
                 {h.active && <Check size={14} strokeWidth={1.8} />}
               </button>
+              {st.identity?.state === "unlocked" && h.signed_in && !h.identity_linked && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title={`Use your identity to sign in to ${h.name} from now on`}
+                  disabled={busyId !== null}
+                  onClick={() => void run(h.id, () => clientBridge.linkHub(h.id))}
+                >
+                  <Link2 size={12} />
+                  <span>Link</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="hub-remove-btn"
@@ -149,10 +163,37 @@ export function HubSwitcher() {
               {error}
             </div>
           )}
-          <button type="button" className="btn btn-sm" onClick={() => setAdding(true)}>
-            <Plus size={13} strokeWidth={1.6} />
-            <span>Add hub</span>
-          </button>
+          <div className="hub-switcher-actions">
+            <button type="button" className="btn btn-sm" onClick={() => setAdding(true)}>
+              <Plus size={13} strokeWidth={1.6} />
+              <span>Add hub</span>
+            </button>
+            {st.identity && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setOpen(false);
+                    openIdentityPanel("join");
+                  }}
+                >
+                  <span>Join with an invite</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setOpen(false);
+                    openIdentityPanel("identity");
+                  }}
+                >
+                  <KeyRound size={13} strokeWidth={1.6} />
+                  <span>Your identity</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -251,6 +292,7 @@ function AddHubForm({ onDone, onCancel }: { onDone: () => void; onCancel?: () =>
 // ---- First run ----
 
 function ClientWelcome() {
+  const st = useClientState();
   return (
     <div className="auth-stage">
       <div className="auth-card card">
@@ -269,6 +311,19 @@ function ClientWelcome() {
           Add the hub your group uses. You can add more hubs later and switch between them from the top bar.
         </p>
         <AddHubForm onDone={() => {}} />
+        {st?.identity && (
+          <div className="welcome-identity">
+            <p className="field-hint">Got an invite? Join with an Ourchive identity instead: one identity works on every hub.</p>
+            <div className="identity-choices">
+              <button type="button" className="btn" onClick={() => openIdentityPanel("join")}>
+                Join with an invite
+              </button>
+              <button type="button" className="btn" onClick={() => openIdentityPanel("identity")}>
+                {st.identity.state === "none" ? "Set up or restore your identity" : "Your identity"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -284,9 +339,28 @@ export function BrowserSignInButton({ hasSSO }: { hasSSO: boolean }) {
   if (!hub) return null;
   const pending = st?.sign_in?.pending && st.sign_in.hub_id === hub.id;
   const failed = st?.sign_in && !st.sign_in.pending && st.sign_in.hub_id === hub.id ? st.sign_in.error : undefined;
+  const ident = st?.identity;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {hub.identity_linked && ident && (
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ height: 36, justifyContent: "center" }}
+          onClick={() => {
+            setError(null);
+            if (ident.state !== "unlocked") {
+              openIdentityPanel("identity");
+              return;
+            }
+            clientBridge.identitySignIn(hub.id).catch((err) => setError(errorText(err, "Couldn't sign in with your identity")));
+          }}
+        >
+          <KeyRound size={14} strokeWidth={1.6} />
+          <span>{ident.state === "unlocked" ? "Sign in with your identity" : "Unlock your identity to sign in"}</span>
+        </button>
+      )}
       <button
         type="button"
         className="btn"
@@ -504,6 +578,17 @@ export function useClientStickyMessages(): StickyMessage[] {
     const hub: ClientHub | undefined = st.hubs.find((h) => h.id === st.active_hub_id);
     if (hub?.info?.reachable && !hub.info.compatible && hub.info.error) {
       out.push({ id: `client-compat-${hub.id}`, kind: "warning", title: "Version mismatch", body: hub.info.error, dismissible: true });
+    }
+    if (st.identity?.state === "locked" && st.hubs.some((h) => h.identity_linked && !h.signed_in)) {
+      out.push({
+        id: "client-identity-locked",
+        kind: "notice",
+        title: "Your identity is locked",
+        body: "Unlock it to sign in to your hubs with it.",
+        dismissible: true,
+        actionLabel: "Unlock",
+        onAction: () => openIdentityPanel("identity"),
+      });
     }
     const failed = st.agent.filter((a) => a.state === "failed");
     if (failed.length > 0) {

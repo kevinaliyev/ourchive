@@ -1,0 +1,567 @@
+package clientcore
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/ourchive/ourchive/internal/clientidentity"
+	"github.com/ourchive/ourchive/internal/identity"
+	"github.com/ourchive/ourchive/internal/prefs"
+)
+
+// pendingJoin is an invite waiting in the join prompt. The invite code stays
+// here, on the Go side; the UI only sees the hub address.
+type pendingJoin struct {
+	HubURL     string
+	Invite     string
+	ReceivedAt time.Time
+}
+
+const joinTTL = 30 * time.Minute
+
+// PendingJoinView is an invite waiting for the user in the join prompt.
+type PendingJoinView struct {
+	HubURL     string    `json:"hub_url"`
+	ReceivedAt time.Time `json:"received_at"`
+}
+
+// IdentityView is the identity part of State.
+type IdentityView struct {
+	clientidentity.Status
+	Preferences     prefs.Preferences `json:"preferences"`
+	PreferencesPath string            `json:"preferences_path,omitempty"`
+	// Notice reports background work the user should know about, e.g. a hub
+	// that didn't accept this device's new device list.
+	Notice string `json:"notice,omitempty"`
+}
+
+// initIdentity opens the identity directory and preferences, unlocks a
+// keep-unlocked identity, and starts following preferences.toml.
+func (c *Core) initIdentity() error {
+	if c.opts.IdentityDir == "" {
+		return nil
+	}
+	mgr, err := clientidentity.New(clientidentity.Options{Dir: c.opts.IdentityDir, HTTP: c.http, DeviceName: c.opts.DeviceName, KDF: c.opts.IdentityKDF})
+	if err != nil {
+		return err
+	}
+	c.ident = mgr
+	if c.opts.PreferencesPath != "" {
+		st, err := prefs.Open(c.opts.PreferencesPath, log.Printf)
+		if err != nil {
+			log.Printf("preferences unavailable (%s): %v", c.opts.PreferencesPath, err)
+		} else {
+			c.prefs = st
+			c.wg.Add(1)
+			go func() {
+				defer c.wg.Done()
+				st.Watch(c.ctx, 2*time.Second, c.preferencesChanged)
+			}()
+		}
+	}
+	if ok, err := mgr.AutoUnlock(); err != nil {
+		log.Printf("identity: keep-unlocked key not usable: %v", err)
+	} else if ok {
+		c.afterUnlock()
+	}
+	return nil
+}
+
+func (c *Core) preferences() prefs.Preferences {
+	if c.prefs == nil {
+		return prefs.Defaults
+	}
+	return c.prefs.Get()
+}
+
+// preferencesChanged applies an edit made in preferences.toml.
+func (c *Core) preferencesChanged(p prefs.Preferences) {
+	switch p.KeepUnlocked {
+	case "no":
+		if err := c.ident.SetKeepUnlocked(false); err != nil {
+			log.Printf("identity: %v", err)
+		}
+	case "yes":
+		if c.ident.Unlocked() && !c.ident.Status().KeepUnlocked && clientidentity.SecureStoreAvailable() {
+			if err := c.ident.SetKeepUnlocked(true); err != nil {
+				log.Printf("identity: %v", err)
+			}
+		}
+	}
+	c.changed()
+}
+
+func (c *Core) identityView() *IdentityView {
+	if c.ident == nil {
+		return nil
+	}
+	v := &IdentityView{Status: c.ident.Status(), Preferences: c.preferences()}
+	if c.prefs != nil {
+		v.PreferencesPath = c.prefs.Path()
+	}
+	c.mu.Lock()
+	v.Notice = c.identityNotice
+	c.mu.Unlock()
+	return v
+}
+
+func (c *Core) setIdentityNotice(msg string) {
+	c.mu.Lock()
+	c.identityNotice = msg
+	c.mu.Unlock()
+	c.changed()
+}
+
+// afterUnlock applies "keep unlocked: yes" and signs in to saved hubs the
+// identity is on but has no session for.
+func (c *Core) afterUnlock() {
+	if c.preferences().KeepUnlocked == "yes" && clientidentity.SecureStoreAvailable() && !c.ident.Status().KeepUnlocked {
+		if err := c.ident.SetKeepUnlocked(true); err != nil {
+			log.Printf("identity: %v", err)
+		}
+	}
+	for _, h := range c.hubs.List() {
+		_, member := c.ident.MembershipByURL(h.URL)
+		_ = c.hubs.SetIdentity(h.ID, member)
+		if _, ok := c.hubs.Session(h.ID); ok {
+			continue
+		}
+		if member {
+			c.identitySignInAsync(h)
+		}
+	}
+	c.changed()
+}
+
+// identitySignInAsync opens a session for hub with this device's key.
+func (c *Core) identitySignInAsync(hub Hub) {
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		if err := c.identitySignIn(c.ctx, hub); err != nil {
+			log.Printf("identity sign-in to %s: %v", hub.URL, err)
+		}
+	}()
+}
+
+func (c *Core) identitySignIn(ctx context.Context, hub Hub) error {
+	sess, err := c.ident.SignIn(ctx, hub.URL)
+	if err != nil {
+		return err
+	}
+	if err := c.hubs.SetSession(hub.ID, sess.Token, sess.Expires); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.signInState = &SignInStatus{HubID: hub.ID, At: time.Now().UTC()}
+	c.mu.Unlock()
+	c.probeHubAsync(hub)
+	c.changed()
+	return nil
+}
+
+// queueJoin holds an ourchive://join link for the join prompt. It never joins
+// by itself: the user confirms in the app's own UI.
+func (c *Core) queueJoin(hubRaw, invite string) error {
+	hubURL, err := NormalizeHubURL(hubRaw)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(invite) == "" {
+		return errors.New("this join link has no invite code")
+	}
+	c.mu.Lock()
+	c.joining = &pendingJoin{HubURL: hubURL, Invite: strings.TrimSpace(invite), ReceivedAt: time.Now()}
+	c.mu.Unlock()
+	c.changed()
+	c.shell.ShowWindow()
+	return nil
+}
+
+func (c *Core) pendingJoinView() *PendingJoinView {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.joining == nil || time.Since(c.joining.ReceivedAt) > joinTTL {
+		return nil
+	}
+	return &PendingJoinView{HubURL: c.joining.HubURL, ReceivedAt: c.joining.ReceivedAt}
+}
+
+func (c *Core) identityRoutes(mux *http.ServeMux) {
+	need := func(next http.HandlerFunc) http.HandlerFunc {
+		return c.mutating(func(w http.ResponseWriter, r *http.Request) {
+			if c.ident == nil {
+				writeJSONError(w, http.StatusNotImplemented, "identities aren't available in this build")
+				return
+			}
+			next(w, r)
+		})
+	}
+	type profileReq struct {
+		DisplayName string `json:"display_name"`
+		Email       string `json:"email"`
+		Avatar      []byte `json:"avatar,omitempty"`
+	}
+	toProfile := func(p profileReq) identity.Profile {
+		return identity.Profile{DisplayName: p.DisplayName, Email: p.Email, Avatar: p.Avatar}
+	}
+
+	mux.HandleFunc("POST /_client/identity/create", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			profileReq
+			Password     string `json:"password"`
+			UseSecretKey bool   `json:"use_secret_key"`
+			Passphrase   string `json:"passphrase"`
+		}
+		if !decodeJSONLimit(w, r, &req, 1<<20) {
+			return
+		}
+		created, err := c.ident.Create(clientidentity.CreateOptions{Profile: toProfile(req.profileReq), Password: req.Password, UseSecretKey: req.UseSecretKey, Passphrase: req.Passphrase})
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		c.afterUnlock()
+		writeJSON(w, http.StatusCreated, created)
+	}))
+
+	mux.HandleFunc("POST /_client/identity/restore-phrase", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			profileReq
+			Phrase       string `json:"phrase"`
+			Passphrase   string `json:"passphrase"`
+			Password     string `json:"password"`
+			UseSecretKey bool   `json:"use_secret_key"`
+		}
+		if !decodeJSONLimit(w, r, &req, 1<<20) {
+			return
+		}
+		created, err := c.ident.RestorePhrase(req.Phrase, clientidentity.CreateOptions{Profile: toProfile(req.profileReq), Password: req.Password, UseSecretKey: req.UseSecretKey, Passphrase: req.Passphrase})
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		c.afterUnlock()
+		writeJSON(w, http.StatusCreated, created)
+	}))
+
+	mux.HandleFunc("POST /_client/identity/restore-file", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			File      []byte `json:"file"`
+			Password  string `json:"password"`
+			SecretKey string `json:"secret_key"`
+		}
+		if !decodeJSONLimit(w, r, &req, 4<<20) {
+			return
+		}
+		if err := c.ident.RestoreFile(req.File, req.Password, req.SecretKey); err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		// Bring back the identity's hubs, tell each about this device, then sign in.
+		for _, mem := range c.ident.Status().Hubs {
+			if _, err := c.hubs.Add(mem.Name, mem.URL); err != nil {
+				log.Printf("identity: re-adding %s: %v", mem.URL, err)
+			}
+		}
+		c.changed()
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			failed := c.ident.PushRosters(c.ctx)
+			if len(failed) > 0 {
+				for id, err := range failed {
+					log.Printf("identity: device list for hub %s: %v", id, err)
+				}
+				c.setIdentityNotice("Some hubs haven't accepted this device yet; the app will try again when you sign in to them.")
+			}
+			c.afterUnlock()
+		}()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /_client/identity/unlock", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Password  string `json:"password"`
+			SecretKey string `json:"secret_key"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if err := c.ident.Unlock(req.Password, req.SecretKey); err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		c.afterUnlock()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /_client/identity/lock", need(func(w http.ResponseWriter, r *http.Request) {
+		c.ident.Lock()
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /_client/identity/keep-unlocked", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Keep bool `json:"keep"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if err := c.ident.SetKeepUnlocked(req.Keep); err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		if c.prefs != nil {
+			answer := "no"
+			if req.Keep {
+				answer = "yes"
+			}
+			if _, err := c.prefs.Set(prefs.KeyKeepUnlocked, answer); err != nil {
+				log.Printf("preferences: %v", err)
+			}
+		}
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /_client/identity/export", need(func(w http.ResponseWriter, r *http.Request) {
+		data, err := c.ident.Export()
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		path, err := c.shell.SaveFileDialog("identity.ourchive")
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if path == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"saved": false})
+			return
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"saved": true, "path": path})
+	}))
+
+	mux.HandleFunc("POST /_client/identity/profile", need(func(w http.ResponseWriter, r *http.Request) {
+		var req profileReq
+		if !decodeJSONLimit(w, r, &req, 1<<20) {
+			return
+		}
+		if err := c.ident.UpdateProfile(toProfile(req)); err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /_client/preferences", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if c.prefs == nil {
+			writeJSONError(w, http.StatusNotImplemented, "preferences aren't available")
+			return
+		}
+		if req.Key == prefs.KeyKeepUnlocked {
+			// keep_unlocked also moves the key in or out of the secure store.
+			if err := c.ident.SetKeepUnlocked(req.Value == "yes"); err != nil && req.Value == "yes" {
+				writeJSONError(w, identityStatus(err), err.Error())
+				return
+			}
+		}
+		p, err := c.prefs.Set(req.Key, req.Value)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		c.changed()
+		writeJSON(w, http.StatusOK, p)
+	}))
+
+	// Join prompt (§8.4, D8). preview checks the hub and holds the invite; join sends it.
+	mux.HandleFunc("POST /_client/identity/join/preview", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input string `json:"input"`
+			Hub   string `json:"hub"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if strings.TrimSpace(req.Input) != "" {
+			hubRaw, invite, err := clientidentity.ParseInvite(req.Input, req.Hub)
+			if err != nil {
+				writeJSONError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			hubURL, err := NormalizeHubURL(hubRaw)
+			if err != nil {
+				writeJSONError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			c.mu.Lock()
+			c.joining = &pendingJoin{HubURL: hubURL, Invite: invite, ReceivedAt: time.Now()}
+			c.mu.Unlock()
+			c.changed()
+		}
+		pj := c.pendingJoinView()
+		if pj == nil {
+			writeJSONError(w, http.StatusBadRequest, "paste an invite link or code")
+			return
+		}
+		preview, err := c.ident.PreviewJoin(r.Context(), pj.HubURL)
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"preview": preview, "remembered": c.preferences().JoinIdentity})
+	}))
+
+	mux.HandleFunc("POST /_client/identity/join/cancel", need(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		c.joining = nil
+		c.mu.Unlock()
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /_client/identity/join", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Choice   string     `json:"choice"` // profile | separate
+			Profile  profileReq `json:"profile"`
+			Remember bool       `json:"remember"`
+		}
+		if !decodeJSONLimit(w, r, &req, 1<<20) {
+			return
+		}
+		if req.Choice != "profile" && req.Choice != "separate" {
+			writeJSONError(w, http.StatusBadRequest, "choose your profile or a separate identity")
+			return
+		}
+		c.mu.Lock()
+		pj := c.joining
+		c.mu.Unlock()
+		if pj == nil || time.Since(pj.ReceivedAt) > joinTTL {
+			writeJSONError(w, http.StatusBadRequest, "the invite expired in the app; paste it again")
+			return
+		}
+		sess, err := c.ident.Join(r.Context(), clientidentity.JoinOptions{
+			HubURL: pj.HubURL, Invite: pj.Invite, Separate: req.Choice == "separate", Override: toProfile(req.Profile),
+		})
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		mem, _ := c.ident.MembershipByURL(pj.HubURL)
+		hub, err := c.hubs.Add(mem.Name, pj.HubURL)
+		if err == nil {
+			err = c.hubs.SetIdentity(hub.ID, true)
+		}
+		if err == nil {
+			err = c.hubs.SetSession(hub.ID, sess.Token, sess.Expires)
+		}
+		if err == nil {
+			err = c.hubs.SetActive(hub.ID)
+		}
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if req.Remember && c.prefs != nil {
+			if _, err := c.prefs.Set(prefs.KeyJoinIdentity, req.Choice); err != nil {
+				log.Printf("preferences: %v", err)
+			}
+		}
+		c.mu.Lock()
+		c.joining = nil
+		c.signInState = &SignInStatus{HubID: hub.ID, At: time.Now().UTC()}
+		c.mu.Unlock()
+		c.probeHubAsync(hub)
+		c.changed()
+		writeJSON(w, http.StatusCreated, hub)
+	}))
+
+	mux.HandleFunc("POST /_client/hubs/{id}/link", need(func(w http.ResponseWriter, r *http.Request) {
+		hub, ok := c.hubs.Get(r.PathValue("id"))
+		if !ok {
+			writeJSONError(w, http.StatusNotFound, ErrUnknownHub.Error())
+			return
+		}
+		token, ok := c.hubs.Session(hub.ID)
+		if !ok {
+			writeJSONError(w, http.StatusBadRequest, "sign in to "+hub.Name+" first, then link it")
+			return
+		}
+		sess, err := c.ident.Link(r.Context(), hub.URL, token)
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		_ = c.hubs.SetIdentity(hub.ID, true)
+		if err := c.hubs.SetSession(hub.ID, sess.Token, sess.Expires); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /_client/hubs/{id}/identity-sign-in", need(func(w http.ResponseWriter, r *http.Request) {
+		hub, ok := c.hubs.Get(r.PathValue("id"))
+		if !ok {
+			writeJSONError(w, http.StatusNotFound, ErrUnknownHub.Error())
+			return
+		}
+		if err := c.identitySignIn(r.Context(), hub); err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+}
+
+// identityStatus maps identity errors to HTTP statuses for the bridge.
+func identityStatus(err error) int {
+	var he *clientidentity.HubError
+	switch {
+	case errors.As(err, &he):
+		if he.Status >= 400 && he.Status < 500 {
+			return he.Status
+		}
+		return http.StatusBadGateway
+	case errors.Is(err, clientidentity.ErrLocked), errors.Is(err, clientidentity.ErrNoIdentity):
+		return http.StatusConflict
+	case errors.Is(err, clientidentity.ErrExists), errors.Is(err, clientidentity.ErrAlreadyMember):
+		return http.StatusConflict
+	case errors.Is(err, identity.ErrUnlock), errors.Is(err, identity.ErrNeedSecretKey):
+		return http.StatusUnauthorized
+	case errors.Is(err, clientidentity.ErrHubKeyChanged):
+		return http.StatusConflict
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
+		return false
+	}
+	return true
+}

@@ -29,6 +29,9 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
+	"github.com/ourchive/ourchive/internal/clientidentity"
+	"github.com/ourchive/ourchive/internal/identity"
+	"github.com/ourchive/ourchive/internal/prefs"
 )
 
 // APIVersion is the hub API version this client understands (see /api/health api_version).
@@ -93,6 +96,15 @@ type Options struct {
 	HTTPClient *http.Client
 	// Transport is used by the API proxy. Nil means a clone of http.DefaultTransport.
 	Transport http.RoundTripper
+	// IdentityDir holds this device's identity (identity.ourchive, device.secret, unlock.key).
+	// Empty turns identities off.
+	IdentityDir string
+	// PreferencesPath is preferences.toml. Empty keeps the defaults and writes nothing.
+	PreferencesPath string
+	// DeviceName labels this device in certificates; empty uses the host name.
+	DeviceName string
+	// IdentityKDF overrides the identity file's Argon2id parameters. Tests only.
+	IdentityKDF *identity.KDFParams
 }
 
 // Core is the client backend. Create it with New and mount Handler in front of the UI assets.
@@ -109,7 +121,12 @@ type Core struct {
 	signInState *SignInStatus
 	enrollment  *pendingEnrollment
 	downloads   []*Download
-	nextDLID    int
+
+	ident          *clientidentity.Manager
+	prefs          *prefs.Store
+	joining        *pendingJoin
+	identityNotice string
+	nextDLID       int
 
 	subsMu  sync.Mutex
 	subs    map[int]chan struct{}
@@ -138,6 +155,8 @@ type HubView struct {
 	Active   bool     `json:"active"`
 	SignedIn bool     `json:"signed_in"`
 	Info     *HubInfo `json:"info,omitempty"`
+	// IdentityLinked reports whether this device's identity is on this hub.
+	IdentityLinked bool `json:"identity_linked"`
 }
 
 // SignInStatus reports the outcome of the most recent browser sign-in.
@@ -169,6 +188,9 @@ type State struct {
 	SignIn            *SignInStatus           `json:"sign_in,omitempty"`
 	PendingEnrollment *PendingEnrollmentView  `json:"pending_enrollment,omitempty"`
 	Downloads         []Download              `json:"downloads"`
+	// Identity is nil when this build has identities turned off.
+	Identity    *IdentityView    `json:"identity,omitempty"`
+	PendingJoin *PendingJoinView `json:"pending_join,omitempty"`
 }
 
 // New opens the hub store and starts background work (agent status relay, hub health checks).
@@ -197,6 +219,10 @@ func New(opts Options) (*Core, error) {
 		cancel:  cancel,
 	}
 	c.proxy = c.newProxy()
+	if err := c.initIdentity(); err != nil {
+		cancel()
+		return nil, err
+	}
 
 	if opts.Agent != nil {
 		updates, unsubscribe := opts.Agent.Subscribe()
@@ -384,6 +410,13 @@ func (c *Core) Snapshot() State {
 	for _, h := range c.hubs.List() {
 		_, signedIn := c.hubs.Session(h.ID)
 		v := HubView{Hub: h, Active: h.ID == active.ID, SignedIn: signedIn}
+		if c.ident != nil {
+			if c.ident.Unlocked() {
+				_, v.IdentityLinked = c.ident.MembershipByURL(h.URL)
+			} else {
+				v.IdentityLinked = h.Identity
+			}
+		}
 		c.mu.Lock()
 		if info, ok := c.hubInfo[h.ID]; ok {
 			info := info
@@ -399,6 +432,8 @@ func (c *Core) Snapshot() State {
 		st.Agent = c.opts.Agent.Status()
 	}
 	st.AgentSummary = agentstatus.Summarize(st.Agent)
+	st.Identity = c.identityView()
+	st.PendingJoin = c.pendingJoinView()
 
 	c.mu.Lock()
 	if c.signInState != nil {

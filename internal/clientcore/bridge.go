@@ -89,6 +89,11 @@ func (c *Core) bridgeMux() http.Handler {
 		}
 		if hub, ok := c.hubs.Get(id); ok {
 			c.probeHubAsync(hub)
+			if _, signedIn := c.hubs.Session(hub.ID); !signedIn && c.ident != nil && c.ident.Unlocked() {
+				if _, member := c.ident.MembershipByURL(hub.URL); member {
+					c.identitySignInAsync(hub)
+				}
+			}
 		}
 		c.changed()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -190,6 +195,8 @@ func (c *Core) bridgeMux() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
+
+	c.identityRoutes(mux)
 
 	mux.HandleFunc("/_client/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "unknown client endpoint")

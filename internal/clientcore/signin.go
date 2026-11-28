@@ -100,6 +100,7 @@ func (c *Core) BeginBrowserSignIn(hubID string) error {
 //
 //	ourchive://auth?code=…&state=…        completes a browser sign-in
 //	ourchive://enroll?hub=…&token=…       asks the user to confirm contributing this machine
+//	ourchive://join?hub=…&invite=…        fills in the join prompt for the user to confirm
 //
 // Anything else is rejected. Deep links come from outside the app (any web page can trigger one),
 // so neither kind acts without something only this app holds (the PKCE verifier) or an explicit
@@ -120,6 +121,11 @@ func (c *Core) HandleDeepLink(raw string) error {
 		return c.completeSignIn(q.Get("state"), q.Get("code"))
 	case "enroll":
 		return c.queueEnrollment(q.Get("hub"), q.Get("token"), q.Get("name"))
+	case "join":
+		if c.ident == nil {
+			return errors.New("this build can't join hubs with an identity")
+		}
+		return c.queueJoin(q.Get("hub"), q.Get("invite"))
 	case "open":
 		// The website's "Open app" button. It only brings the window forward: it carries no
 		// parameters and never adds a hub, signs in or changes anything.
