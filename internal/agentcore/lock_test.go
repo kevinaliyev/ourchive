@@ -34,4 +34,7 @@ func TestInstanceLockIsExclusive(t *testing.T) {
 	}
 	second.Release()
 	second.Release() // idempotent
+	if _, err := os.Stat(ownerPath(LockPath())); !os.IsNotExist(err) {
+		t.Fatalf("owner file should be removed on release: %v", err)
+	}
 }

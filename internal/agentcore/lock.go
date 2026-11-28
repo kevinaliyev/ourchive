@@ -23,6 +23,10 @@ type InstanceLock struct {
 // LockPath is the lock file shared by every agent build.
 func LockPath() string { return filepath.Join(ConfigDir(), "agent.lock") }
 
+// ownerPath names the holder in a separate file. On Windows the byte-range lock on agent.lock
+// also blocks reads from other processes, so the holder can't be read from the lock file itself.
+func ownerPath(lockPath string) string { return lockPath + ".owner" }
+
 // AcquireInstanceLock takes the per-user agent lock without blocking. On failure because another
 // process holds it, the error wraps ErrAlreadyRunning and names that process when known. The lock
 // is released by Release or automatically when the process exits.
@@ -36,15 +40,20 @@ func AcquireInstanceLock(owner string) (*InstanceLock, error) {
 		return nil, err
 	}
 	if err := lockFile(f); err != nil {
-		holder := readHolder(path)
+		holder := readHolder(ownerPath(path))
+		if holder == "" {
+			holder = readHolder(path) // older builds name themselves only inside the lock file
+		}
 		f.Close()
 		if holder != "" {
 			return nil, fmt.Errorf("%w (%s)", ErrAlreadyRunning, holder)
 		}
 		return nil, ErrAlreadyRunning
 	}
+	line := []byte(owner + " pid " + strconv.Itoa(os.Getpid()) + "\n")
 	_ = f.Truncate(0)
-	_, _ = f.WriteAt([]byte(owner+" pid "+strconv.Itoa(os.Getpid())+"\n"), 0)
+	_, _ = f.WriteAt(line, 0) // older builds on Unix still read the holder from here
+	_ = os.WriteFile(ownerPath(path), line, 0o600)
 	return &InstanceLock{f: f, path: path}, nil
 }
 
@@ -67,6 +76,7 @@ func (l *InstanceLock) Release() {
 		return
 	}
 	_ = l.f.Truncate(0)
+	_ = os.Remove(ownerPath(l.path)) // before unlocking, so the next holder's file is never removed
 	_ = unlockFile(l.f)
 	_ = l.f.Close()
 	l.f = nil
