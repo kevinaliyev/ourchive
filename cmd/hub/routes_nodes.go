@@ -211,6 +211,36 @@ func (h *hubApp) registerNodeRoutes(appMux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"nodes": filtered})
 	}))
 
+	// "Your hosts on this hub" (design §12): the signed-in member's own machines and their live
+	// rates. Running totals arrive once agents report usage counters (phase 7).
+	appMux.HandleFunc("GET /api/me/hosts/usage", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		u := auth.UserFromContext(r.Context())
+		nodes, err := broker.ListNodesForUser(r.Context(), u)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list machines")
+			return
+		}
+		type hostUsage struct {
+			NodeID        string `json:"node_id"`
+			DisplayName   string `json:"display_name"`
+			Status        string `json:"status"`
+			UploadBps     int64  `json:"upload_bps"`
+			DownloadBps   int64  `json:"download_bps"`
+			UploadCapMbps int    `json:"upload_cap_mbps"`
+		}
+		hosts := []hostUsage{}
+		for _, n := range nodes {
+			if !n.IsOwner {
+				continue
+			}
+			hosts = append(hosts, hostUsage{
+				NodeID: n.ID, DisplayName: n.DisplayName, Status: string(n.Status),
+				UploadBps: n.Traffic.UploadBps, DownloadBps: n.Traffic.DownloadBps, UploadCapMbps: n.UploadCapMbps,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts, "totals": nil})
+	}))
+
 	appMux.HandleFunc("POST /api/nodes/enroll-token", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFromContext(r.Context())
 		var req struct {
