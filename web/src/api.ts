@@ -123,6 +123,8 @@ export interface FolderMount {
   /** Host health of the mount root, as the hosting machine last reported it. */
   health?: "ok" | "unavailable" | "missing" | "replaced" | "moved" | "changed";
   health_detail?: string;
+  /** When the hub saw the status change (RFC 3339). */
+  health_since?: string;
 }
 
 export interface UsageReport {

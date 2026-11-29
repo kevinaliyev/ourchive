@@ -48,6 +48,8 @@ type FolderMount struct {
 	// "unavailable", "missing", "replaced", "moved" or "changed". Empty from older agents.
 	Health       string `json:"health,omitempty"`
 	HealthDetail string `json:"health_detail,omitempty"`
+	// HealthSince is when the hub last saw the status change (RFC 3339), from the hub's records.
+	HealthSince string `json:"health_since,omitempty"`
 }
 
 // NodeManifest is sent by the Agent on registration and periodic heartbeats.

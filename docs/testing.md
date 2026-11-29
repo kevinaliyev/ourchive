@@ -93,7 +93,9 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 4. Point a second share at the same folder. That share shows "Different folder", because the marker belongs to the first share.
 5. On a read-only machine (`--read-only`), no marker is written, but statuses still show.
 
-Nothing is removed in any of these cases. The actions (confirm removal, relink, accept change) come with the Host health page.
+6. **Removal is only proposed after the grace.** A share that has been missing or unavailable for 7 days shows "Remove share…" in the app, never on the website. To try it without waiting, set the date back: `UPDATE mounts SET status_changed_at = '2000-01-01T00:00:00Z' WHERE name = '<share>'` in the hub's database. The button asks first and removes only the share; the folder on disk is untouched.
+
+Nothing is removed automatically in any of these cases. Relink and accept-change come with the Host health page.
 
 ### Usage
 

@@ -24,6 +24,16 @@ interface ContributionViewProps {
   onRefresh: () => Promise<void>;
 }
 
+/** hosts.missing_grace's default (design §6); the app's preferences can't override it here yet. */
+const MISSING_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Whether removing a share may be proposed: missing or unavailable for at least the grace. */
+function pastMissingGrace(m: FolderMount): boolean {
+  if (m.health !== "missing" && m.health !== "unavailable") return false;
+  const since = m.health_since ? Date.parse(m.health_since) : NaN;
+  return Number.isFinite(since) && Date.now() - since >= MISSING_GRACE_MS;
+}
+
 export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   const [enrollOpen, setEnrollOpen] = useState(false);
   // In the app, other machines are added by pairing ("Add a server"); the command is the fallback.
@@ -261,6 +271,23 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
 
   async function handleToggleMountSync(nodeId: string, mountId: string, allow_sync: boolean) {
     await api.updateMount(nodeId, mountId, { allow_sync });
+    await onRefresh();
+  }
+
+  // Host health (design §11): removing a share whose folder has been missing or unavailable for
+  // longer than the grace period is only ever proposed, in the app, and always needs a click.
+  // Nothing on the disk is touched.
+  async function handleRemoveMissing(nodeId: string, m: FolderMount) {
+    const since = m.health_since ? new Date(m.health_since).toLocaleDateString() : "a while";
+    if (
+      !window.confirm(
+        `"${m.name}" has been ${m.health === "missing" ? "missing" : "unavailable"} since ${since}.\n\n` +
+          "Remove this share from Ourchive? Nothing on the disk is deleted, but links and tags that point into it stop working. " +
+          "You can share the folder again later.",
+      )
+    )
+      return;
+    await api.deleteMount(nodeId, m.id);
     await onRefresh();
   }
 
@@ -526,6 +553,11 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                                 <span className="reject-badge" title={m.health_detail || undefined}>
                                   {mountHealthLabel[m.health] ?? m.health}
                                 </span>
+                              )}
+                              {isClient && node.is_owner && pastMissingGrace(m) && (
+                                <button type="button" className="btn btn-sm" onClick={() => void handleRemoveMissing(node.id, m)}>
+                                  Remove share…
+                                </button>
                               )}
                             </div>
                             <div className="mount-path mono">{m.local_path}</div>

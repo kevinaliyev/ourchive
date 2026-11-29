@@ -578,7 +578,7 @@ func (b *Broker) HTTPClientForNode(nodeID string) (*http.Client, error) {
 
 func (b *Broker) ListMounts(ctx context.Context, nodeID string) ([]protocol.FolderMount, error) {
 	rows, err := b.store.DB.QueryContext(ctx,
-		`SELECT id, name, local_path, kind, visibility, enabled, allow_sync, status, status_detail FROM mounts WHERE node_id = ? ORDER BY created_at ASC`, nodeID,
+		`SELECT id, name, local_path, kind, visibility, enabled, allow_sync, status, status_detail, COALESCE(status_changed_at, '') FROM mounts WHERE node_id = ? ORDER BY created_at ASC`, nodeID,
 	)
 	if err != nil {
 		return nil, err
@@ -588,7 +588,7 @@ func (b *Broker) ListMounts(ctx context.Context, nodeID string) ([]protocol.Fold
 	for rows.Next() {
 		var m protocol.FolderMount
 		var en, syncInt int
-		if err := rows.Scan(&m.ID, &m.Name, &m.LocalPath, &m.Kind, &m.Visibility, &en, &syncInt, &m.Health, &m.HealthDetail); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.LocalPath, &m.Kind, &m.Visibility, &en, &syncInt, &m.Health, &m.HealthDetail, &m.HealthSince); err != nil {
 			return nil, err
 		}
 		if m.Kind == "" {
@@ -682,6 +682,10 @@ func (b *Broker) ListNodesForUser(ctx context.Context, currentUser *auth.User) (
 					nv.Mounts[j].RejectMsg = lm.RejectMsg
 					nv.Mounts[j].TotalBytes = lm.TotalBytes
 					if lm.Health != "" {
+						// A newer live status than the stored one means it just changed.
+						if lm.Health != nv.Mounts[j].Health {
+							nv.Mounts[j].HealthSince = time.Now().UTC().Format(time.RFC3339)
+						}
 						nv.Mounts[j].Health = lm.Health
 						nv.Mounts[j].HealthDetail = lm.HealthDetail
 					}

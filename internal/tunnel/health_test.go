@@ -75,7 +75,7 @@ func TestRecordMountHealth(t *testing.T) {
 		t.Fatalf("after recovery: %q since %q", st, since)
 	}
 	mounts, err := broker.ListMounts(ctx, node.NodeID)
-	if err != nil || len(mounts) != 1 || mounts[0].Health != "ok" {
+	if err != nil || len(mounts) != 1 || mounts[0].Health != "ok" || mounts[0].HealthSince == "" {
 		t.Fatalf("ListMounts: %+v, %v", mounts, err)
 	}
 }
