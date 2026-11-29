@@ -22,7 +22,9 @@ type contributor struct {
 	agent    clientcore.Agent
 	enroll   clientcore.EnrollFunc
 	linkHost clientcore.LinkHostFunc
-	note     string
+	// approveFolder approves a folder for sharing with a hub on this computer.
+	approveFolder func(hubURL, path string) error
+	note          string
 
 	runner   *agentcore.Runner
 	lock     *agentcore.InstanceLock
@@ -69,6 +71,9 @@ func startContributor() *contributor {
 				ConfigPath: agentcore.DefaultHubConfigPath(hubURL),
 				Certify:    agentcore.CertifyFunc(certify),
 			})
+		},
+		approveFolder: func(hubURL, path string) error {
+			return agentcore.ApproveFolder(agentcore.DefaultHubConfigPath(hubURL), path)
 		},
 	}
 }

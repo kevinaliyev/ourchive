@@ -799,6 +799,7 @@ func (b *Broker) ListNodesForUser(ctx context.Context, currentUser *auth.User) (
 				if lm, ok := liveByID[nv.Mounts[j].ID]; ok {
 					nv.Mounts[j].Rejected = lm.Rejected
 					nv.Mounts[j].RejectMsg = lm.RejectMsg
+					nv.Mounts[j].NeedsApproval = lm.NeedsApproval
 					nv.Mounts[j].TotalBytes = lm.TotalBytes
 					if lm.Health != "" {
 						// A newer live status than the stored one means it just changed.

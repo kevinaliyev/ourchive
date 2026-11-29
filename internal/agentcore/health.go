@@ -25,7 +25,8 @@ func withHealth(mounts []protocol.FolderMount, readOnly bool) []protocol.FolderM
 	out := make([]protocol.FolderMount, len(mounts))
 	for i, m := range mounts {
 		out[i] = m
-		if !m.Enabled {
+		// A folder its owner hasn't approved here is neither checked nor marked.
+		if !m.Enabled || m.NeedsApproval {
 			continue
 		}
 		path, err := vfs.ExpandLocalPath(m.LocalPath)

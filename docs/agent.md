@@ -48,6 +48,7 @@ REPO="OWNER/REPO" HUB="https://archive.yourdomain.com" TOK="TOKEN" bash -c '
 | `ourchive-agent pair --hub <url> [--name nas]` | Adds this machine as a paired server, with no token: prints a code and fingerprint, waits while you approve it in the Ourchive app (Contribution → Add a server), then writes the per-Hub config. Needs an Ourchive identity on that hub |
 | `ourchive-agent enroll --hub <url> --token <tok>` | Generates an Ed25519 keypair, enrolls with the Hub, and writes a per-Hub config file |
 | `ourchive-agent run` | Runs the daemon in the foreground for all enrolled Hubs concurrently (`--max-retries N`, default `5`, `0` = unlimited) |
+| `ourchive-agent approve --hub <url> [<path>...]` | Approves local folders or files for sharing with that Hub. A Hub can only ask for a path; this machine shares it once it's approved here (picking it in this machine's own picker also approves it). Without a path, lists the folders the Hub asked for that are waiting, and those already approved |
 | `ourchive-agent status [--json]` | Asks the running service (`ourchive-agent run` or the desktop app) for each Hub's connection state over the local service socket |
 | `ourchive-agent logs [-n 80]` | Prints the OS user log file path and recent agent log entries |
 | `ourchive-agent list` | Lists all enrolled Hubs and their config file paths |
@@ -99,6 +100,7 @@ By default, each enrolled Hub stops retrying after **5 consecutive failed attemp
 
 ## Filesystem Safety & Features
 
+- **Approved Folders Only**: A Hub can ask for any path, but the agent serves only folders approved on this machine for that Hub (kept in `<config>.approved` beside the Hub config). Folders picked in this machine's native picker are approved automatically; folders already shared before this check existed were approved on upgrade. Others show "Not approved on that machine" until you run `ourchive-agent approve`, or press **Approve on this computer** in the desktop app.
 - **`os.OpenRoot` Jailing**: Every mounted folder is accessed strictly through Go's `os.OpenRoot`, preventing symlink escapes and `../` traversal.
 - **Crash-Safe Staged Uploads**: Incoming uploads write to `<target>.ourchive.part`, support byte-offset resume, verify optional SHA-256 checksums, `Sync()` to disk, and atomically rename into place.
 - **Fast-Hash Relocation**: If you move or rename a shared file locally on disk, Ourchive can re-locate it by fast content fingerprint without breaking existing share links.

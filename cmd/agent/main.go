@@ -70,6 +70,8 @@ func main() {
 		runLogs(os.Args[2:])
 	case "status":
 		runStatus(os.Args[2:])
+	case "approve":
+		runApprove(os.Args[2:])
 	default:
 		printUsage()
 		os.Exit(1)
@@ -476,7 +478,57 @@ func runAutoUpdateLoop(ctx context.Context, exePath string, gs AgentGlobalSettin
 }
 
 func printUsage() {
-	fmt.Println("Usage: ourchive-agent <version|probe|list|pair|enroll|run|status|logs|update|service>")
+	fmt.Println("Usage: ourchive-agent <version|probe|list|pair|enroll|run|status|approve|logs|update|service>")
+}
+
+// runApprove approves local folders for sharing with one hub. A hub can ask for any path, and
+// this machine shares only folders approved here (or picked in its native picker). Without a
+// path it lists the folders that hub asked for that are waiting for approval.
+func runApprove(args []string) {
+	fs := flag.NewFlagSet("approve", flag.ExitOnError)
+	hub := fs.String("hub", "", "Hub address (as enrolled)")
+	cfgFlag := fs.String("config", "", "Agent config file (instead of --hub)")
+	_ = fs.Parse(args)
+	cfgPath := *cfgFlag
+	if cfgPath == "" {
+		if strings.TrimSpace(*hub) == "" {
+			fmt.Println("Usage: ourchive-agent approve --hub <url> [<folder or file>...]")
+			os.Exit(1)
+		}
+		cfgPath = agentcore.DefaultHubConfigPath(strings.TrimSpace(*hub))
+	}
+	cfg, err := agentcore.LoadConfig(cfgPath)
+	if err != nil {
+		log.Fatalf("no enrolled hub at %s: %v", cfgPath, err)
+	}
+	if fs.NArg() == 0 {
+		waiting := 0
+		for _, m := range cfg.Mounts {
+			if m.NeedsApproval {
+				fmt.Printf("  waiting: %-24s %s\n", m.Name, m.LocalPath)
+				waiting++
+			}
+		}
+		if waiting == 0 {
+			fmt.Printf("No folders from %s are waiting for approval.\n", cfg.HubURL)
+		} else {
+			fmt.Println("Approve one with: ourchive-agent approve --hub " + cfg.HubURL + " <path>")
+		}
+		folders, _, _ := agentcore.LoadApprovals(cfgPath)
+		for _, f := range folders {
+			fmt.Printf("  approved: %s\n", f)
+		}
+		return
+	}
+	for _, p := range fs.Args() {
+		if _, err := os.Stat(p); err != nil {
+			log.Fatalf("%s: %v", p, err)
+		}
+		if err := agentcore.ApproveFolder(cfgPath, p); err != nil {
+			log.Fatalf("approve %s: %v", p, err)
+		}
+		fmt.Printf("Approved %s for %s. A running agent picks it up within 10 seconds.\n", p, cfg.HubURL)
+	}
 }
 
 // runStatus asks the running service (ourchive-agent run, or the desktop app) for its status.

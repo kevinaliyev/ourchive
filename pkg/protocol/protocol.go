@@ -44,6 +44,9 @@ type FolderMount struct {
 	TotalBytes int64  `json:"total_bytes,omitempty"`
 	Rejected   bool   `json:"rejected,omitempty"`
 	RejectMsg  string `json:"reject_msg,omitempty"`
+	// NeedsApproval marks a share the machine refuses because its owner hasn't approved the
+	// folder on that machine.
+	NeedsApproval bool `json:"needs_approval,omitempty"`
 	// Health is the agent's host-health check of the mount root (design §11): "ok",
 	// "unavailable", "missing", "replaced", "moved" or "changed". Empty from older agents.
 	Health       string `json:"health,omitempty"`

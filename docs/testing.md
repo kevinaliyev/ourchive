@@ -26,6 +26,7 @@ Use `go test . ./internal/...` there instead.
 | Reconnecting a machine | `internal/tunnel/reconnect_test.go`, `internal/agentcore/reconnect_test.go` | A reconnect token keeps the node, folders and settings; only the owner may reconnect; the old key is refused; a deleted machine is refused; the agent stops retrying on both and says why |
 | Tunnel errors | `internal/agentcore` | A hub that never answers gives "can't reach … no answer within …" without the signed URL; ordinary HTTP errors keep retrying |
 | Transport rules | `internal/hubaddr`, `internal/clientcore`, `internal/agentcore`, `cmd/hub/headers_test.go` | `http://` only for this computer, the `OURCHIVE_ALLOW_INSECURE_HUBS` override, enroll refusing plain http, HSTS only over https |
+| Folder approval | `internal/agentcore/approved_test.go`, `internal/clientcore` | A hub can't share an unapproved folder; folders a config already shared are approved once on upgrade; subfolders of approved folders pass, look-alike siblings don't; approvals are per hub; `--allow-dir` counts as approval and still limits; unapproved folders get no health marker; the app's approve route needs the bridge header and an enrolled hub |
 | Hardening | `internal/audit`, `cmd/hub/hardening_test.go`, `internal/tunnel/device_revoke_test.go` | Client addresses only from a trusted proxy, read from the right; same-site and cross-site API writes refused; thumbnails only as image types; a revoked device's live tunnel closed at once and its reconnect refused, a failing check only temporary (503) |
 | App backend | `internal/clientcore` | Hub proxy (a hub's own security policy is replaced by the sandbox), sessions, the bridge's header check, deep links, `ourchive://open?hub=` switching to or suggesting a hub |
 | Local service socket | `internal/ipc`, `internal/hostservice` | Calls, errors, pushed events, refusing a second service, replacing a stale socket, status/retry/subscribe over the socket |
@@ -85,6 +86,14 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 8. **Top bar.** On every page, the ↑/↓ traffic sits in the top bar next to your account menu; its tooltip names the hub, its version and how many machines are connected. The page header has no "<hub> connected" tag. Below 960 px wide the traffic hides. With the hub stopped, the top bar shows "<hub> offline".
 9. **Versions.** The bottom of the account menu shows "Hub v…" on the website, and "App v… · Hub v…" in the app (local builds say "dev build"). Run an app built with `-ldflags "-X main.version=v0.0.1"` against a dev hub: the menu says "Versions differ", and a dismissible notice names both versions.
 10. **First-run screen layout.** With no hubs added, "Connect to your archive" fits the 420×680 window without a scrollbar, and "Add hub" spans the full width.
+
+### Folder approval
+
+1. **Upgrade keeps shares.** Rebuild and restart the app on a computer that already shares folders. Contribution shows them as before, with no "Not approved" badge.
+2. **A hub-pushed folder waits.** From the website on another computer, add a folder to this computer by typing its path. Contribution shows "Not approved on that machine", and the folder can't be browsed.
+3. **Approve in the app.** On this computer, press **Approve on this computer…**. The confirm shows the full local path. Within about 10 seconds the badge goes and the folder can be browsed.
+4. **Picking approves.** Add a folder with the folder picker on this computer. It's shared at once, with no badge.
+5. **CLI.** On a server, `ourchive-agent approve --hub <url>` lists the waiting folder; `ourchive-agent approve --hub <url> <path>` approves it.
 
 ### Host health
 

@@ -92,6 +92,7 @@ func main() {
 		Agent:           contributor.agent,
 		Enroll:          contributor.enroll,
 		LinkHost:        contributor.linkHost,
+		ApproveFolder:   contributor.approveFolder,
 		Mobile:          isMobile,
 		ContributorNote: contributor.note,
 		IdentityDir:     filepath.Join(agentcore.ConfigDir(), "identity"),

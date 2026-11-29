@@ -102,6 +102,9 @@ type Options struct {
 	// LinkHost, when set, moves this computer's token-enrolled connections onto key sign-in once
 	// the identity is unlocked (design phase 5, "migrating token-enrolled hosts").
 	LinkHost LinkHostFunc
+	// ApproveFolder, when set, approves a local folder or file for sharing with hubURL on this
+	// computer (agentcore.ApproveFolder). Hubs can only ask; this computer decides.
+	ApproveFolder func(hubURL, path string) error
 	// Mobile marks iOS/Android builds.
 	Mobile bool
 	// ContributorNote is shown when Agent is nil, e.g. "another agent is already running".

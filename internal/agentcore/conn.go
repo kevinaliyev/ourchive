@@ -67,6 +67,12 @@ func connectAndServe(
 	}
 	defer ctrlStream.Close()
 
+	// Shares this config had before folder approvals existed stay approved.
+	cfgMu.RLock()
+	existing := append([]protocol.FolderMount(nil), cfg.Mounts...)
+	cfgMu.RUnlock()
+	seedApprovals(cfgPath, existing)
+
 	// Serve incoming Hub VFS streams (list, Range file streaming, uploads, mkdir, delete) over yamux.
 	meter := vfs.NewTrafficMeter()
 	vfsServer := vfs.NewAgentServer(func() vfs.ConfigSnapshot {
@@ -81,6 +87,12 @@ func connectAndServe(
 			Mounts:        mountsCopy,
 		}
 	}, meter)
+	// A folder or file picked in the native picker on this machine was chosen by the person here.
+	vfsServer.OnPicked = func(path string) {
+		if err := ApproveFolder(cfgPath, path); err != nil {
+			log.Printf("could not approve picked %s: %v", path, err)
+		}
+	}
 	vfsServer.Handle("POST /compute/convert", compute.NewConvertRunner(computeCaps))
 	httpSrv := &http.Server{Handler: vfsServer}
 	go func() {
@@ -97,9 +109,13 @@ func connectAndServe(
 	tracker := &usageTracker{hub: cfg.HubURL}
 	sendManifest := func(msgType protocol.ControlMsgType) error {
 		upBps, downBps := meter.Sample()
-		cfgMu.RLock()
+		// Re-check every heartbeat: an approval made in the app or the CLI, or a drive coming
+		// back, takes effect without a new push from the hub.
+		approved := currentApprovals(cfgPath)
+		cfgMu.Lock()
+		cfg.Mounts = validateMounts(cfg.Mounts, cfg.AllowedBaseDirs, approved)
 		manifest := buildManifest(cfg, computeCaps, upBps, downBps)
-		cfgMu.RUnlock()
+		cfgMu.Unlock()
 		manifest.Usage = tracker.record(meter)
 
 		sendMu.Lock()
@@ -149,7 +165,7 @@ func connectAndServe(
 			cfg.Paused = env.Config.Paused
 			cfg.UploadCapMbps = env.Config.UploadCapMbps
 			cfg.AllowGroupCompute = env.Config.AllowGroupCompute
-			cfg.Mounts = validateMounts(env.Config.Mounts, cfg.AllowedBaseDirs)
+			cfg.Mounts = validateMounts(env.Config.Mounts, cfg.AllowedBaseDirs, currentApprovals(cfgPath))
 			_ = SaveConfig(cfgPath, cfg)
 			cfgMu.Unlock()
 
@@ -180,7 +196,7 @@ func buildManifest(cfg *AgentConfig, compute protocol.ComputeCapabilities, upBps
 		OS:          runtime.GOOS,
 		Arch:        runtime.GOARCH,
 		Status:      status,
-		Mounts:      withHealth(validateMounts(cfg.Mounts, cfg.AllowedBaseDirs), cfg.ReadOnly),
+		Mounts:      withHealth(cfg.Mounts, cfg.ReadOnly),
 		Compute:     comp,
 		Traffic: protocol.TrafficStats{
 			UploadBps:     upBps,
@@ -191,12 +207,15 @@ func buildManifest(cfg *AgentConfig, compute protocol.ComputeCapabilities, upBps
 	}
 }
 
-// validateMounts enforces the local allowed_base_dirs defense-in-depth policy and verifies folder existence.
-func validateMounts(mounts []protocol.FolderMount, allowedBaseDirs []string) []protocol.FolderMount {
+// validateMounts decides which of the hub's mounts this machine serves: the path must be inside
+// an --allow-dir when any is set, and approved on this machine (or inside an --allow-dir, which
+// is the owner's own consent), and it must exist.
+func validateMounts(mounts []protocol.FolderMount, allowedBaseDirs, approved []string) []protocol.FolderMount {
 	out := make([]protocol.FolderMount, len(mounts))
 	for i, m := range mounts {
 		m.Rejected = false
 		m.RejectMsg = ""
+		m.NeedsApproval = false
 
 		absPath, err := vfs.ExpandLocalPath(m.LocalPath)
 		if err != nil {
@@ -217,6 +236,18 @@ func validateMounts(mounts []protocol.FolderMount, allowedBaseDirs []string) []p
 				out[i] = m
 				continue
 			}
+		}
+
+		norm := absPath
+		if n, err := normalizeLocalPath(absPath); err == nil {
+			norm = n
+		}
+		if !isApproved(approved, norm) && !(len(allowedBaseDirs) > 0 && isWithinAllowedDirs(norm, allowedBaseDirs)) {
+			m.Rejected = true
+			m.NeedsApproval = true
+			m.RejectMsg = NotApprovedMsg
+			out[i] = m
+			continue
 		}
 
 		info, err := os.Stat(absPath)

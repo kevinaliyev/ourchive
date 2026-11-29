@@ -120,6 +120,8 @@ export interface FolderMount {
   total_bytes?: number;
   rejected?: boolean;
   reject_msg?: string;
+  /** The hosting machine refuses this share until its owner approves the folder there. */
+  needs_approval?: boolean;
   /** Host health of the mount root, as the hosting machine last reported it. */
   health?: "ok" | "unavailable" | "missing" | "replaced" | "moved" | "changed";
   health_detail?: string;

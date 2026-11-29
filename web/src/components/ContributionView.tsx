@@ -5,7 +5,7 @@
 import { FormEvent, useState } from "react";
 import { Check, Copy, Cpu, FilePlus2, FolderOpen, FolderPlus, Lock, Microchip, Monitor, Plus, Shield, Trash2 } from "lucide-react";
 import { api, EnrollTokenResponse, FolderMount, formatBytes, formatMbps, MemberSummary, mountHealthLabel, NodeView, ShareAccessLevel, ShareUserRule } from "../api";
-import { enrollDeepLink, isClient } from "../platform";
+import { clientBridge, enrollDeepLink, isClient, useClientState } from "../platform";
 import { AddServerDialog, DevicesCard, ThisComputerCard } from "./ClientChrome";
 import { GetApp } from "./GetApp";
 import { ModalDialog } from "./ModalDialog";
@@ -39,6 +39,10 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   // In the app, other machines are added by pairing ("Add a server"); the command is the fallback.
   const [addServerOpen, setAddServerOpen] = useState(false);
   const [devicesKey, setDevicesKey] = useState(0);
+  // In the app: the hub address this computer's agent uses for a machine, when that machine is
+  // this computer (so the app can approve its folders). Null on the website.
+  const clientState = useClientState();
+  const localHubUrl = (nodeId: string) => clientState?.agent?.find((a) => a.node_id === nodeId)?.hub_url;
   const openOtherMachine = () => {
     setEnrollResult(null);
     setMachineName("");
@@ -289,6 +293,27 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
       return;
     await api.deleteMount(nodeId, m.id);
     await onRefresh();
+  }
+
+  // Folder approval: a hub can only ask a machine to share a folder; the machine shares it once
+  // its owner approves it there. On this computer the app can approve it, after showing the full
+  // local path, since a hub chooses both the path and the friendly name.
+  async function handleApproveFolder(hubUrl: string, m: FolderMount) {
+    if (
+      !window.confirm(
+        `Share this ${m.kind === "file" ? "file" : "folder"} from this computer?\n\n${m.local_path}\n\n` +
+          `Members of this hub can then browse it as "${m.name}", subject to its access settings. ` +
+          "Only approve folders you chose to share.",
+      )
+    )
+      return;
+    try {
+      await clientBridge.approveFolder(hubUrl, m.local_path);
+      // The machine picks the approval up on its next heartbeat (about 10 seconds).
+      window.setTimeout(() => void onRefresh(), 11_000);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : String(err));
+    }
   }
 
   async function handleDeleteMount(nodeId: string, mountId: string) {
@@ -548,7 +573,23 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                                   Open
                                 </span>
                               )}
-                              {m.rejected && <span className="reject-badge">{m.reject_msg || "Path unavailable"}</span>}
+                              {m.rejected && (
+                                <span
+                                  className="reject-badge"
+                                  title={
+                                    m.needs_approval
+                                      ? "The machine shares a folder only once its owner approves it there: in the app on that computer, by picking it there, or with ourchive-agent approve."
+                                      : undefined
+                                  }
+                                >
+                                  {m.needs_approval ? "Not approved on that machine" : m.reject_msg || "Path unavailable"}
+                                </span>
+                              )}
+                              {m.needs_approval && node.is_owner && localHubUrl(node.id) && (
+                                <button type="button" className="btn btn-sm" onClick={() => void handleApproveFolder(localHubUrl(node.id)!, m)}>
+                                  Approve on this computer…
+                                </button>
+                              )}
                               {!m.rejected && m.health && m.health !== "ok" && (
                                 <span className="reject-badge" title={m.health_detail || undefined}>
                                   {mountHealthLabel[m.health] ?? m.health}

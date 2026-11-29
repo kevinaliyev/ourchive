@@ -74,6 +74,8 @@ type ConfigSnapshot struct {
 type AgentServer struct {
 	GetConfig func() ConfigSnapshot
 	Meter     *TrafficMeter
+	// OnPicked, when set, is told the path the person at this machine chose in a native picker.
+	OnPicked func(path string)
 	mux       *http.ServeMux
 }
 
@@ -113,6 +115,9 @@ func (s *AgentServer) handlePickFolder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
 		return
 	}
+	if s.OnPicked != nil {
+		s.OnPicked(picked)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"path": picked,
@@ -131,6 +136,9 @@ func (s *AgentServer) handlePickFile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
 		return
+	}
+	if s.OnPicked != nil {
+		s.OnPicked(picked)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{

@@ -884,3 +884,27 @@ func TestOpenLinkSwitchesToOrSuggestsTheHub(t *testing.T) {
 		t.Fatalf("window shown %d times, want once per link (4)", shown)
 	}
 }
+
+func TestBridgeApprovesFoldersOnlyForEnrolledHubs(t *testing.T) {
+	h := newHarness(t, true)
+	var got []string
+	h.core.opts.ApproveFolder = func(hubURL, path string) error {
+		got = append(got, hubURL+"|"+path)
+		return nil
+	}
+	h.agent.board.Update("https://hub.example", func(s *agentstatus.HubStatus) { s.State = agentstatus.StateConnected })
+	hdr := map[string]string{"X-Ourchive-Client": "1", "Content-Type": "application/json"}
+
+	if resp, _ := h.do(t, http.MethodPost, "/_client/agent/approve-folder", map[string]string{"hub_url": "https://hub.example", "path": `C:\Photos`}, nil); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("without the bridge header: HTTP %d", resp.StatusCode)
+	}
+	if resp, _ := h.do(t, http.MethodPost, "/_client/agent/approve-folder", map[string]string{"hub_url": "https://other.example", "path": `C:\Photos`}, hdr); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a hub this computer doesn't contribute to: HTTP %d", resp.StatusCode)
+	}
+	if resp, body := h.do(t, http.MethodPost, "/_client/agent/approve-folder", map[string]string{"hub_url": "https://hub.example", "path": `C:\Photos`}, hdr); resp.StatusCode != http.StatusOK {
+		t.Fatalf("approve: HTTP %d %s", resp.StatusCode, body)
+	}
+	if len(got) != 1 || got[0] != `https://hub.example|C:\Photos` {
+		t.Fatalf("approved %v", got)
+	}
+}

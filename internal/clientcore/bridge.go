@@ -177,6 +177,37 @@ func (c *Core) bridgeMux() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": c.RetryAgent(req.HubURL)})
 	}))
 
+	// Approve a folder a hub asked this computer to share. Only the app's own UI can call this
+	// (bridge header, same origin); the UI shows the full local path before asking.
+	mux.HandleFunc("POST /_client/agent/approve-folder", c.mutating(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			HubURL string `json:"hub_url"`
+			Path   string `json:"path"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if c.opts.ApproveFolder == nil || c.opts.Agent == nil {
+			writeJSONError(w, http.StatusNotImplemented, "this computer doesn't share folders")
+			return
+		}
+		known := false
+		for _, st := range c.opts.Agent.Status() {
+			if st.HubURL == req.HubURL {
+				known = true
+			}
+		}
+		if !known || strings.TrimSpace(req.Path) == "" {
+			writeJSONError(w, http.StatusBadRequest, "this computer doesn't contribute to that hub")
+			return
+		}
+		if err := c.opts.ApproveFolder(req.HubURL, req.Path); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
 	mux.HandleFunc("POST /_client/agent/enroll", c.mutating(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Token    string `json:"token"`

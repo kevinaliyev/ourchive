@@ -260,6 +260,8 @@ export const clientBridge = {
   removeDevice: (id: string, pubkey: string) =>
     post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/devices/remove`, { pubkey }),
   identitySignIn: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/identity-sign-in`),
+  /** Approve a folder a hub asked this computer to share (hubs can only ask). */
+  approveFolder: (hubUrl: string, path: string) => post<{ ok: boolean }>("/_client/agent/approve-folder", { hub_url: hubUrl, path }),
   saveBlob: (blob: Blob, filename: string) =>
     bridge<{ saved: boolean; path: string }>(`/_client/save-blob?filename=${encodeURIComponent(filename)}`, {
       method: "POST",

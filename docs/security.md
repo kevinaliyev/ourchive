@@ -13,6 +13,7 @@ Ourchive is built for private and semi-private groups pooling personal hardware.
    - Every mount is opened with Go's `os.OpenRoot`, enforcing kernel/OS-level path confinement against `../` and symlink traversal.
    - Running an Agent with `--read-only` rejects all mutating HTTP and P2P DataChannel operations locally, independent of Hub state.
    - `--allow-dir` restricts mountable paths to an explicit local whitelist.
+   - **Folders are approved on the machine.** A hub can only ask a machine to share a path. The machine serves a share only if its folder was approved there, per hub: picked in the machine's own folder or file picker, approved in the desktop app on that computer, or with `ourchive-agent approve`. An `--allow-dir` counts as approval for what's inside it. Anything else stays listed as "Not approved on that machine", isn't read, and gets no health marker. A compromised hub, or anyone with its database, therefore can't make a contributor share a folder they didn't choose.
 3. **Subdomain Isolation for Public Shares**
    - Public share links and raw media embeds are served exclusively on a separate subdomain (`s.yourdomain.com`).
    - Session cookies are scoped strictly to the main app domain (`archive.yourdomain.com`), ensuring zero cookie overlap and preventing cross-origin session access from user-uploaded HTML/SVG/media files.
