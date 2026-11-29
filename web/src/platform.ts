@@ -51,6 +51,16 @@ export interface PendingServer {
   expires_at: string;
 }
 
+/** One entry in this identity's device list on a hub. */
+export interface IdentityDevice {
+  pubkey: string;
+  kind: "device" | "server";
+  name: string;
+  fingerprint: string;
+  /** This app install; it can't remove itself. */
+  this: boolean;
+}
+
 export interface ClientHub {
   id: string;
   name: string;
@@ -243,6 +253,10 @@ export const clientBridge = {
     post<PendingServer>(`/_client/hubs/${encodeURIComponent(id)}/pairing/lookup`, { code }),
   approveServer: (id: string, code: string) =>
     post<PendingServer>(`/_client/hubs/${encodeURIComponent(id)}/pairing/approve`, { code }),
+  /** This identity's device list on a hub, and removing a device (or server) from it. */
+  listDevices: (id: string) => bridge<{ devices: IdentityDevice[] }>(`/_client/hubs/${encodeURIComponent(id)}/devices`),
+  removeDevice: (id: string, pubkey: string) =>
+    post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/devices/remove`, { pubkey }),
   identitySignIn: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/identity-sign-in`),
   saveBlob: (blob: Blob, filename: string) =>
     bridge<{ saved: boolean; path: string }>(`/_client/save-blob?filename=${encodeURIComponent(filename)}`, {

@@ -130,13 +130,35 @@ func TestServerPairsWithoutAToken(t *testing.T) {
 		t.Fatalf("second pairing: %+v, want the same machine %s", second, first.NodeID)
 	}
 
-	if err := app.identitySvc.RevokeDevice(ctx, ownerID, deviceID); err != nil {
-		t.Fatalf("RevokeDevice: %v", err)
+	// The app's Devices list shows itself and the server; removing the server drops it from the
+	// device list, and the tunnel refuses it from then on. The app can't remove itself.
+	devs, err := m.Devices(sess.HubID)
+	if err != nil || len(devs) != 2 {
+		t.Fatalf("Devices: %+v, %v", devs, err)
+	}
+	var self, nas clientidentity.DeviceView
+	for _, d := range devs {
+		if d.This {
+			self = d
+		} else {
+			nas = d
+		}
+	}
+	if self.Kind != "device" || nas.Kind != "server" || nas.Name != "nas" || nas.Fingerprint == "" {
+		t.Fatalf("device views: self %+v, nas %+v", self, nas)
+	}
+	if err := m.RemoveDevice(ctx, sess.HubID, self.Pubkey); err != clientidentity.ErrRemoveThisDevice {
+		t.Fatalf("removing this device: %v", err)
+	}
+	if err := m.RemoveDevice(ctx, sess.HubID, nas.Pubkey); err != nil {
+		t.Fatalf("RemoveDevice: %v", err)
 	}
 	if code, body := tunnelAuth(); code != http.StatusUnauthorized || body != "device revoked" {
-		t.Fatalf("tunnel after revoking: %d %q, want 401 device revoked", code, body)
+		t.Fatalf("tunnel after removing the server: %d %q, want 401 device revoked", code, body)
 	}
-
+	if devs, _ := m.Devices(sess.HubID); len(devs) != 1 || !devs[0].This {
+		t.Fatalf("devices after removing: %+v", devs)
+	}
 	// The app's own device still signs in.
 	if _, err := m.SignIn(ctx, srv.URL); err != nil {
 		t.Fatalf("SignIn: %v", err)

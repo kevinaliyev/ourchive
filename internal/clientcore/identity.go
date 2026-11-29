@@ -2,6 +2,7 @@ package clientcore
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"log"
@@ -578,6 +579,52 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 		}
 		c.changed()
 		writeJSON(w, http.StatusOK, p)
+	}))
+
+	// "Devices": this identity's device list on a hub, and removing one from it (the hub then
+	// ends that device's sessions; a paired server is refused by the tunnel).
+	devicesHub := func(w http.ResponseWriter, r *http.Request) (string, bool) {
+		hub, ok := c.hubs.Get(r.PathValue("id"))
+		if !ok {
+			writeJSONError(w, http.StatusNotFound, ErrUnknownHub.Error())
+			return "", false
+		}
+		mem, ok := c.ident.MembershipByURL(hub.URL)
+		if !ok {
+			writeJSONError(w, http.StatusBadRequest, "your identity isn't on "+hub.Name)
+			return "", false
+		}
+		return mem.HubID, true
+	}
+	mux.HandleFunc("GET /_client/hubs/{id}/devices", need(func(w http.ResponseWriter, r *http.Request) {
+		hubID, ok := devicesHub(w, r)
+		if !ok {
+			return
+		}
+		list, err := c.ident.Devices(hubID)
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"devices": list})
+	}))
+	mux.HandleFunc("POST /_client/hubs/{id}/devices/remove", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Pubkey ed25519.PublicKey `json:"pubkey"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		hubID, ok := devicesHub(w, r)
+		if !ok {
+			return
+		}
+		if err := c.ident.RemoveDevice(r.Context(), hubID, req.Pubkey); err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
 	mux.HandleFunc("POST /_client/hubs/{id}/identity-sign-in", need(func(w http.ResponseWriter, r *http.Request) {

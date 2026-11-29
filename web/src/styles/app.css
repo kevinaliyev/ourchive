@@ -2487,6 +2487,27 @@ input[type="checkbox"][switch]:focus-visible {
   font-weight: 600;
 }
 
+.device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.device-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 8px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.device-list li:first-child {
+  border-top: 0;
+}
+
 .versions-line {
   display: flex;
   flex-wrap: wrap;

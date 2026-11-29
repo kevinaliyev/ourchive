@@ -114,8 +114,9 @@ go build -o ourchive-agent.exe ./cmd/agent
 5. `.\ourchive-agent.exe run --config $env:TEMP\nas.json` connects, and "nas" shows as connected.
 6. Without an identity on the hub, the dialog explains why and offers "Use an install command instead".
 
-Revoking the server's device and the tunnel then refusing it is covered by the automated test,
-because the Devices page that revokes devices isn't built yet.
+7. **Devices.** Contribution shows "Your devices on <hub>": this app (marked "this app", no Remove button) and "nas" as a Server, each with its fingerprint.
+   - Remove "nas" and confirm. The running `ourchive-agent run` stops with "no longer accepts this server", and "nas" goes offline. Its folders are untouched.
+   - With the identity locked, the card asks you to unlock instead of listing.
 
 ### Hosted hub
 

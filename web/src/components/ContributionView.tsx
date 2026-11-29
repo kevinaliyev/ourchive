@@ -6,7 +6,7 @@ import { FormEvent, useState } from "react";
 import { Check, Copy, Cpu, FilePlus2, FolderOpen, FolderPlus, Lock, Microchip, Monitor, Plus, Shield, Trash2 } from "lucide-react";
 import { api, EnrollTokenResponse, FolderMount, formatMbps, MemberSummary, NodeView, ShareAccessLevel, ShareUserRule } from "../api";
 import { enrollDeepLink, isClient } from "../platform";
-import { AddServerDialog, ThisComputerCard } from "./ClientChrome";
+import { AddServerDialog, DevicesCard, ThisComputerCard } from "./ClientChrome";
 import { GetApp } from "./GetApp";
 import { ModalDialog } from "./ModalDialog";
 import { createEnrollTokenFor, findReconnectable, ReconnectChoice } from "./ReconnectChoice";
@@ -28,6 +28,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   const [enrollOpen, setEnrollOpen] = useState(false);
   // In the app, other machines are added by pairing ("Add a server"); the command is the fallback.
   const [addServerOpen, setAddServerOpen] = useState(false);
+  const [devicesKey, setDevicesKey] = useState(0);
   const openOtherMachine = () => {
     setEnrollResult(null);
     setMachineName("");
@@ -277,6 +278,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   return (
     <div className="section-stack">
       {isClient && <ThisComputerCard nodes={nodes} onEnrolled={() => void onRefresh()} />}
+      {isClient && <DevicesCard refreshKey={devicesKey} onChanged={() => void onRefresh()} />}
       {!isClient && <GetApp />}
 
       <div className="toolbar-row">
@@ -818,6 +820,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
           open={addServerOpen}
           onClose={() => setAddServerOpen(false)}
           onPaired={() => {
+            setDevicesKey((k) => k + 1);
             // The server enrolls itself a moment after approval; refresh twice to catch it.
             window.setTimeout(() => void onRefresh(), 2500);
             window.setTimeout(() => void onRefresh(), 8000);

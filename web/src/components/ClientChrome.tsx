@@ -16,6 +16,7 @@ import {
   activeClientHub,
   clientBridge,
   formatVersion,
+  IdentityDevice,
   PendingServer,
   sameVersion,
   useClientState,
@@ -851,6 +852,102 @@ export function AddServerDialog({
         </form>
       )}
     </ModalDialog>
+  );
+}
+
+// ---- Devices (phase 5) ----
+
+/**
+ * "Your devices on <hub>": the app installs and paired servers in this identity's device list.
+ * Removing one sends a new list without it; the hub ends its sessions and refuses a server's
+ * tunnel. It never deletes anything on that device. Shown only for hubs linked to the identity.
+ */
+export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; onChanged: () => void }) {
+  const st = useClientState();
+  const hub = activeClientHub();
+  const [devices, setDevices] = useState<IdentityDevice[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const unlocked = st?.identity?.state === "unlocked";
+  const hubId = hub?.identity_linked ? hub.id : undefined;
+
+  useEffect(() => {
+    setDevices(null);
+    setError(null);
+    if (!hubId || !unlocked) return;
+    let live = true;
+    clientBridge
+      .listDevices(hubId)
+      .then((r) => live && setDevices(r.devices))
+      .catch((err) => live && setError(errorText(err, "Could not load your devices")));
+    return () => {
+      live = false;
+    };
+  }, [hubId, unlocked, refreshKey]);
+
+  if (!hub || !hub.identity_linked) return null;
+
+  async function remove(d: IdentityDevice) {
+    if (!hub) return;
+    const what = d.kind === "server" ? "server" : "device";
+    if (
+      !window.confirm(
+        `Remove ${what} "${d.name || "unnamed"}" from ${hub.name}?\n\nIt's signed out of ${hub.name}` +
+          (d.kind === "server" ? " and stops sharing its folders there." : ".") +
+          " Nothing on it is deleted, and you can pair or add it again later.",
+      )
+    )
+      return;
+    setBusy(d.pubkey);
+    setError(null);
+    try {
+      await clientBridge.removeDevice(hub.id, d.pubkey);
+      setDevices((list) => (list ? list.filter((x) => x.pubkey !== d.pubkey) : list));
+      onChanged();
+    } catch (err) {
+      setError(errorText(err, "Could not remove it"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: 10 }}>
+      <strong>Your devices on {hub.name}</strong>
+      {!unlocked ? (
+        <p className="field-hint" style={{ margin: 0 }}>
+          Unlock your identity to see and manage the devices and servers it vouches for here.
+        </p>
+      ) : devices === null && !error ? (
+        <p className="field-hint" style={{ margin: 0 }}>
+          Loading…
+        </p>
+      ) : (
+        <ul className="device-list">
+          {(devices ?? []).map((d) => (
+            <li key={d.pubkey}>
+              <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                <span>
+                  <strong>{d.name || "unnamed"}</strong> · {d.kind === "server" ? "Server" : "App"}
+                  {d.this && " · this app"}
+                </span>
+                <span className="field-hint mono">{d.fingerprint}</span>
+              </span>
+              {!d.this && (
+                <button type="button" className="btn btn-sm" disabled={busy === d.pubkey} onClick={() => void remove(d)}>
+                  {busy === d.pubkey ? "Removing…" : "Remove"}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <div className="alert-error" role="alert">
+          {error}
+        </div>
+      )}
+    </section>
   );
 }
 
