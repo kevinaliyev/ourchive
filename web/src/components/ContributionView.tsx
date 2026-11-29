@@ -6,7 +6,7 @@ import { FormEvent, useState } from "react";
 import { Check, Copy, Cpu, FilePlus2, FolderOpen, FolderPlus, Lock, Microchip, Monitor, Plus, Shield, Trash2 } from "lucide-react";
 import { api, EnrollTokenResponse, FolderMount, formatMbps, MemberSummary, NodeView, ShareAccessLevel, ShareUserRule } from "../api";
 import { enrollDeepLink, isClient } from "../platform";
-import { ThisComputerCard } from "./ClientChrome";
+import { AddServerDialog, ThisComputerCard } from "./ClientChrome";
 import { GetApp } from "./GetApp";
 import { ModalDialog } from "./ModalDialog";
 import { createEnrollTokenFor, findReconnectable, ReconnectChoice } from "./ReconnectChoice";
@@ -26,6 +26,15 @@ interface ContributionViewProps {
 
 export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   const [enrollOpen, setEnrollOpen] = useState(false);
+  // In the app, other machines are added by pairing ("Add a server"); the command is the fallback.
+  const [addServerOpen, setAddServerOpen] = useState(false);
+  const openOtherMachine = () => {
+    setEnrollResult(null);
+    setMachineName("");
+    setEnrollReconnect(true);
+    if (isClient) setAddServerOpen(true);
+    else setEnrollOpen(true);
+  };
   const [machineName, setMachineName] = useState("");
   const [enrollResult, setEnrollResult] = useState<EnrollTokenResponse | null>(null);
   const [enrollBusy, setEnrollBusy] = useState(false);
@@ -280,18 +289,9 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
         </div>
 
         {/* In the app, this computer connects from the card above; the command is for other machines. */}
-        <button
-          type="button"
-          className={isClient ? "btn" : "btn btn-primary"}
-          onClick={() => {
-            setEnrollResult(null);
-            setMachineName("");
-            setEnrollReconnect(true);
-            setEnrollOpen(true);
-          }}
-        >
+        <button type="button" className={isClient ? "btn" : "btn btn-primary"} onClick={openOtherMachine}>
           <Plus size={15} strokeWidth={1.6} />
-          <span>{isClient ? "Connect another machine" : "Connect a machine"}</span>
+          <span>{isClient ? "Add a server" : "Connect a machine"}</span>
         </button>
       </div>
 
@@ -307,19 +307,12 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
           <div className="empty-title">No contributor machines connected yet</div>
           <p className="empty-copy">
             {isClient
-              ? "Contribute this computer above. To add a PC, NAS or Mac without the app, connect it with the install command instead."
+              ? "Contribute this computer above. To add a NAS or another computer without the app, pair it as a server."
               : "Install the lightweight headless agent on any PC, NAS, or Mac to share selected folders and optional GPU conversion power — zero port forwarding required."}
           </p>
-          <button
-            type="button"
-            className={isClient ? "btn" : "btn btn-primary"}
-            onClick={() => {
-              setEnrollResult(null);
-              setEnrollOpen(true);
-            }}
-          >
+          <button type="button" className={isClient ? "btn" : "btn btn-primary"} onClick={openOtherMachine}>
             <Plus size={15} strokeWidth={1.6} />
-            <span>{isClient ? "Connect another machine" : "Connect your first machine"}</span>
+            <span>{isClient ? "Add a server" : "Connect your first machine"}</span>
           </button>
         </section>
       ) : (
@@ -819,6 +812,22 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
           </div>
         )}
       </ModalDialog>
+
+      {isClient && (
+        <AddServerDialog
+          open={addServerOpen}
+          onClose={() => setAddServerOpen(false)}
+          onPaired={() => {
+            // The server enrolls itself a moment after approval; refresh twice to catch it.
+            window.setTimeout(() => void onRefresh(), 2500);
+            window.setTimeout(() => void onRefresh(), 8000);
+          }}
+          onUseCommand={() => {
+            setAddServerOpen(false);
+            setEnrollOpen(true);
+          }}
+        />
+      )}
 
       <ModalDialog
         open={enrollOpen}

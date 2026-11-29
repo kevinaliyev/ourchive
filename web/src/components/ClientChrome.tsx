@@ -16,6 +16,7 @@ import {
   activeClientHub,
   clientBridge,
   formatVersion,
+  PendingServer,
   sameVersion,
   useClientState,
 } from "../platform";
@@ -694,6 +695,162 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
         </form>
       )}
     </section>
+  );
+}
+
+// ---- Add a server (phase 5) ----
+
+/**
+ * "Add a server": a headless machine runs `ourchive-agent pair`, which prints a code and a
+ * fingerprint. The app looks the code up, shows the same fingerprint, and approves it with a
+ * server certificate from this identity. No token or password is typed on the server.
+ */
+export function AddServerDialog({
+  open,
+  onClose,
+  onPaired,
+  onUseCommand,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onPaired: () => void;
+  /** Falls back to the install-command dialog, for accounts without an identity. */
+  onUseCommand: () => void;
+}) {
+  const st = useClientState();
+  const hub = activeClientHub();
+  const [code, setCode] = useState("");
+  const [pending, setPending] = useState<PendingServer | null>(null);
+  const [done, setDone] = useState<PendingServer | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setCode("");
+      setPending(null);
+      setDone(null);
+      setError(null);
+    }
+  }, [open]);
+
+  if (!hub) return null;
+  const hasIdentity = hub.identity_linked && st?.identity?.state !== "none";
+  const locked = st?.identity?.state === "locked";
+
+  async function run(e: FormEvent | null, step: "lookup" | "approve") {
+    e?.preventDefault();
+    if (!hub) return;
+    setError(null);
+    setBusy(true);
+    try {
+      if (step === "lookup") {
+        setPending(await clientBridge.lookupServer(hub.id, code.trim()));
+      } else {
+        setDone(await clientBridge.approveServer(hub.id, code.trim()));
+        setPending(null);
+        onPaired();
+      }
+    } catch (err) {
+      setError(errorText(err, step === "lookup" ? "Could not find that code" : "Could not approve the server"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalDialog open={open} title="Add a server" onClose={onClose}>
+      {!hasIdentity ? (
+        <div className="form-stack">
+          <p className="page-sub" style={{ margin: 0 }}>
+            Pairing a server uses your Ourchive identity: the app vouches for the server, so nothing secret is typed on
+            it. Your account on {hub.name} isn&apos;t linked to an identity yet.
+          </p>
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={onUseCommand}>
+              Use an install command instead
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => openIdentityPanel("identity")}>
+              Set up your identity
+            </button>
+          </div>
+        </div>
+      ) : done ? (
+        <div className="form-stack">
+          <p className="page-sub" style={{ margin: 0 }}>
+            <strong>{done.name}</strong> is approved. It finishes on its own and shows up in your machines within a few
+            seconds. Then start it there with <code>ourchive-agent run</code>.
+          </p>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      ) : pending ? (
+        <div className="form-stack">
+          <p className="page-sub" style={{ margin: 0 }}>
+            Check that the server shows this same fingerprint before approving. If it doesn&apos;t, someone else typed
+            this code: don&apos;t approve it.
+          </p>
+          <dl className="pair-facts">
+            <dt>Server</dt>
+            <dd>{pending.name || "unnamed"}</dd>
+            <dt>Fingerprint</dt>
+            <dd className="mono">{pending.fingerprint}</dd>
+          </dl>
+          {error && (
+            <div className="alert-error" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={() => setPending(null)}>
+              Back
+            </button>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(null, "approve")}>
+              {busy ? "Approving…" : `Approve ${pending.name || "server"}`}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="form-stack" onSubmit={(e) => void run(e, "lookup")}>
+          <p className="page-sub" style={{ margin: 0 }}>
+            For a NAS or another computer without the app. With the Ourchive agent installed there, run:
+          </p>
+          <pre className="pair-command mono">ourchive-agent pair --hub {hub.url}</pre>
+          <div className="field">
+            <label htmlFor="pair-code">Pairing code it shows</label>
+            <input
+              id="pair-code"
+              type="text"
+              className="mono"
+              required
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="XXXXX-XXXXX"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+            />
+          </div>
+          {locked && <p className="field-hint">Your identity is locked. Unlock it first to approve a server.</p>}
+          {error && (
+            <div className="alert-error" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={onUseCommand}>
+              Use an install command instead
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy || !code.trim()}>
+              {busy ? "Looking up…" : "Continue"}
+            </button>
+          </div>
+        </form>
+      )}
+    </ModalDialog>
   );
 }
 

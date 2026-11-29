@@ -45,6 +45,7 @@ REPO="OWNER/REPO" HUB="https://archive.yourdomain.com" TOK="TOKEN" bash -c '
 
 | Command | Description |
 | :--- | :--- |
+| `ourchive-agent pair --hub <url> [--name nas]` | Adds this machine as a paired server, with no token: prints a code and fingerprint, waits while you approve it in the Ourchive app (Contribution → Add a server), then writes the per-Hub config. Needs an Ourchive identity on that hub |
 | `ourchive-agent enroll --hub <url> --token <tok>` | Generates an Ed25519 keypair, enrolls with the Hub, and writes a per-Hub config file |
 | `ourchive-agent run` | Runs the daemon in the foreground for all enrolled Hubs concurrently (`--max-retries N`, default `5`, `0` = unlimited) |
 | `ourchive-agent status [--json]` | Asks the running service (`ourchive-agent run` or the desktop app) for each Hub's connection state over the local service socket |

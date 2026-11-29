@@ -17,6 +17,9 @@ const (
 	// ActionPairCollect is signed by a server's device key to collect its certificate after
 	// pairing: hub_id, pairing code (normalized), unix seconds.
 	ActionPairCollect = "pair-collect"
+	// ActionNodeEnroll is signed by a paired server's device key to add itself as a machine:
+	// hub_id, unix seconds.
+	ActionNodeEnroll = "node-enroll"
 )
 
 // ActionMessage builds the exact bytes a key signs for one hub protocol

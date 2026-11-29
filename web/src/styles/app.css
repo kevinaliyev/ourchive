@@ -2454,6 +2454,39 @@ input[type="checkbox"][switch]:focus-visible {
   border-top: 1px solid var(--border-hairline);
 }
 
+/* "Add a server": the command to run there, and what to compare before approving. */
+.pair-command {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.pair-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+}
+
+.pair-facts dt {
+  color: var(--text-secondary);
+}
+
+.pair-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
 .versions-line {
   display: flex;
   flex-wrap: wrap;

@@ -44,6 +44,13 @@ export interface ClientHubInfo {
   error?: string;
 }
 
+/** A server waiting to be paired (`ourchive-agent pair`), as the hub describes it. */
+export interface PendingServer {
+  name: string;
+  fingerprint: string;
+  expires_at: string;
+}
+
 export interface ClientHub {
   id: string;
   name: string;
@@ -231,6 +238,11 @@ export const clientBridge = {
   download: (path: string, filename: string) =>
     post<{ started: boolean }>("/_client/download", { path, filename }),
   linkHub: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/link`),
+  /** "Add a server": which server a pairing code belongs to, then approving it. */
+  lookupServer: (id: string, code: string) =>
+    post<PendingServer>(`/_client/hubs/${encodeURIComponent(id)}/pairing/lookup`, { code }),
+  approveServer: (id: string, code: string) =>
+    post<PendingServer>(`/_client/hubs/${encodeURIComponent(id)}/pairing/approve`, { code }),
   identitySignIn: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/identity-sign-in`),
   saveBlob: (blob: Blob, filename: string) =>
     bridge<{ saved: boolean; path: string }>(`/_client/save-blob?filename=${encodeURIComponent(filename)}`, {

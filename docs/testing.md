@@ -22,7 +22,7 @@ Use `go test . ./internal/...` there instead.
 | Identity crypto | `internal/identity` | BIP39 vectors, every key derivation against fixed vectors, the identity file format (a fixed file vector), certificates, device lists, signed actions, move statements |
 | Hub identity protocols | `cmd/hub/identity_routes_test.go` | Hub key pinning, join (with avatar), key sign-in (replay, stale and revoked cases), device lists, link, move, relink, revoking keys and devices, admin labels |
 | App identity, end to end | `cmd/hub/client_identity_e2e_test.go` | The app's backend against a real hub over HTTP: create, join by invite link, lock/unlock with automatic sign-in, backup and restore on a second device, linking a web account, keep-unlocked across a restart, refusing a hub whose key changed |
-| Server pairing | `cmd/hub/pairing_routes_test.go`, `cmd/hub/client_pairing_e2e_test.go` | Start, look up, approve, collect; another member or another key refused; device certificates refused; a server key can't open a session; the app's own device stays on the list |
+| Server pairing | `cmd/hub/pairing_routes_test.go`, `cmd/hub/client_pairing_e2e_test.go`, `cmd/hub/server_pair_e2e_test.go` | Start, look up, approve, collect; another member or another key refused; device certificates refused; a server key can't open a session; the app's own device stays on the list. End to end: the real `ourchive-agent pair` code against the app's approval, the fingerprint matching on both sides, the tunnel accepting the server, pairing again keeping the same machine, and `401 device revoked` after revoking it |
 | Reconnecting a machine | `internal/tunnel/reconnect_test.go`, `internal/agentcore/reconnect_test.go` | A reconnect token keeps the node, folders and settings; only the owner may reconnect; the old key is refused; a deleted machine is refused; the agent stops retrying on both and says why |
 | Tunnel errors | `internal/agentcore` | A hub that never answers gives "can't reach … no answer within …" without the signed URL; ordinary HTTP errors keep retrying |
 | Transport rules | `internal/hubaddr`, `internal/clientcore`, `internal/agentcore`, `cmd/hub/headers_test.go` | `http://` only for this computer, the `OURCHIVE_ALLOW_INSECURE_HUBS` override, enroll refusing plain http, HSTS only over https |
@@ -93,24 +93,29 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
    - With neither running, it says no service is running.
 2. **Enrolling over plain http to another computer** fails before any network call: `ourchive-agent enroll --hub http://example.com --token x`.
 
-### Server pairing (scaffold: no app UI or agent command yet)
+### Server pairing ("Add a server")
 
-Use a fresh hub and an identity that has joined it in the app. In PowerShell:
+You need a hub and an app whose identity has joined that hub. A second computer is best. On the
+same PC, pass `--config` so the app's own connection to that hub isn't overwritten. Also quit the
+app before `run`, because only one copy of the agent runs at a time.
 
 ```powershell
-# 1. As the "server": start pairing with any Ed25519 public key (base64), e.g. one from a test.
-$body = @{ device_pubkey = "<base64 public key>"; name = "nas" } | ConvertTo-Json
-Invoke-RestMethod -Method Post http://localhost:8080/api/identity/pairing -Body $body -ContentType application/json
+go build -o ourchive-agent.exe ./cmd/agent
+.\ourchive-agent.exe pair --hub http://localhost:8080 --name nas --config $env:TEMP\nas.json
 ```
 
-2. Look the code up and approve it through the app's bridge (in the app's developer tools, or with
-   the `X-Ourchive-Client: 1` header against the app's local address):
-   - `POST /_client/hubs/<hub id>/pairing/lookup {"code": "…"}` shows the name and fingerprint;
-   - `POST /_client/hubs/<hub id>/pairing/approve {"code": "…"}` approves it.
-3. Admin → the member → identity should now list a `server` device named "nas".
+1. It prints a pairing code and a fingerprint, then waits.
+2. In the app, open Contribution → **Add a server**.
+   - It shows the `pair` command for this hub.
+   - Enter the code. The next step shows "nas" and the **same fingerprint**.
+   - Approve it.
+3. Within a few seconds the command prints "Paired: added machine "nas"". Contribution lists "nas" after a refresh.
+4. Run `pair` again with a new code: it prints "Paired again" with the same node ID, and no second machine appears.
+5. `.\ourchive-agent.exe run --config $env:TEMP\nas.json` connects, and "nas" shows as connected.
+6. Without an identity on the hub, the dialog explains why and offers "Use an install command instead".
 
-Collecting the certificate needs a signature from the server's key. That is covered by the
-automated tests and isn't practical by hand.
+Revoking the server's device and the tunnel then refusing it is covered by the automated test,
+because the Devices page that revokes devices isn't built yet.
 
 ### Hosted hub
 
@@ -121,6 +126,6 @@ automated tests and isn't practical by hand.
 
 - **macOS and Linux builds of the app.** There is no keep-unlocked on either yet (no Keychain or Secret Service). The service socket and host-health volume IDs are only exercised on Windows here.
 - **The macOS app icon.** `client/build/appicon.icon` was updated, but `Assets.car` is only rebuilt by a build on a Mac.
-- **The bridge pairing routes** (`/_client/hubs/{id}/pairing/*`) on their own. The manager methods behind them are tested end to end.
+- **The bridge pairing routes** (`/_client/hubs/{id}/pairing/*`) and the Add a server dialog on their own. The manager methods behind them are tested end to end; the dialog is a manual check.
 - **The app serving the service socket.** It's wired, but only the CLI path and the socket itself are tested.
 - **Mobile builds**, which are still previews.

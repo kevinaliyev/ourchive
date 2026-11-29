@@ -6,12 +6,14 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ourchive/ourchive/internal/audit"
 	"github.com/ourchive/ourchive/internal/auth"
 	"github.com/ourchive/ourchive/internal/hubidentity"
 	"github.com/ourchive/ourchive/internal/identity"
+	"github.com/ourchive/ourchive/pkg/protocol"
 )
 
 // maxIdentityBody caps identity request bodies (an avatar is at most 256 KiB before base64).
@@ -182,6 +184,45 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 		})
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})))
+
+	// A paired server adds itself as one of its owner's machines with its certificate instead of
+	// an enrollment token. Its machine is linked to the device, so the tunnel refuses it once the
+	// device is revoked or dropped from the owner's device list.
+	if h.broker != nil {
+		h.broker.DeviceCheck = idSvc.DeviceActive
+	}
+	appMux.HandleFunc("POST /api/agent/enroll-server", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			protocol.EnrollRequest
+			Server hubidentity.ServerProof `json:"server"`
+		}
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		srv, err := idSvc.CheckServer(r.Context(), req.Server)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		if strings.TrimSpace(req.DisplayName) == "" {
+			req.DisplayName = srv.Name
+		}
+		res, err := h.broker.EnrollServerNode(r.Context(), srv.UserID, srv.DeviceID, srv.Pubkey, req.EnrollRequest)
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		auditSvc.Log(r.Context(), audit.Entry{
+			Category:   audit.CategoryCore,
+			Action:     "node.server_enrolled",
+			ActorID:    srv.UserID,
+			ActorLabel: res.DisplayName,
+			TargetType: "node",
+			TargetID:   res.NodeID,
+			IPAddress:  audit.ClientIP(r),
+		})
+		writeJSON(w, http.StatusCreated, res)
+	}))
 
 	// The server collects its certificate, proving it holds the paired key. 202 while pending.
 	appMux.HandleFunc("POST /api/identity/pairing/{code}/collect", limited(func(w http.ResponseWriter, r *http.Request) {

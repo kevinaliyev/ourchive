@@ -543,11 +543,7 @@ type UserIdentity struct {
 
 // Fingerprint is a short, readable form of a public key: 16 base32 characters
 // of its SHA-256, in groups of four.
-func Fingerprint(pub []byte) string {
-	sum := sha256.Sum256(pub)
-	s := strings.ToLower(codeEncoding.EncodeToString(sum[:10]))
-	return s[0:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:16]
-}
+func Fingerprint(pub []byte) string { return identity.Fingerprint(pub) }
 
 // ForUser lists a user's account keys and devices.
 func (s *Service) ForUser(ctx context.Context, userID string) (*UserIdentity, error) {

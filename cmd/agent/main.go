@@ -58,6 +58,8 @@ func main() {
 		runListHubs()
 	case "enroll":
 		runEnroll(os.Args[2:])
+	case "pair":
+		runPair(os.Args[2:])
 	case "run":
 		runDaemon(os.Args[2:])
 	case "update":
@@ -263,6 +265,51 @@ func runEnroll(args []string) {
 	fmt.Printf("Start the headless agent (connects to all enrolled hubs) with:\n  ourchive-agent run\n")
 }
 
+// runPair adds this computer to a hub as a paired server: it shows a code, the owner approves it
+// in the Ourchive app, and no token or password is typed here.
+func runPair(args []string) {
+	fs := flag.NewFlagSet("pair", flag.ExitOnError)
+	hubURL := fs.String("hub", "", "Ourchive hub address, e.g. https://archive.example.com")
+	name := fs.String("name", "", "Name for this server (defaults to hostname)")
+	cfgPath := fs.String("config", "", "Path to save agent configuration (default: $HOME/.config/ourchive/hubs/<hub>.json)")
+	readOnly := fs.Bool("read-only", false, "Never accept remote file uploads, mkdir, or deletes on this machine")
+	var allowDirs multiFlag
+	fs.Var(&allowDirs, "allow-dir", "Optional allowed base directory whitelist (repeatable)")
+	_ = fs.Parse(args)
+	if *hubURL == "" {
+		log.Fatal("--hub is required")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	res, err := agentcore.Pair(ctx, agentcore.PairOptions{
+		HubURL:     *hubURL,
+		Name:       *name,
+		ConfigPath: *cfgPath,
+		ReadOnly:   *readOnly,
+		AllowDirs:  allowDirs,
+		OnCode: func(code, fingerprint string, expires time.Time) {
+			fmt.Printf("\nPairing code:  %s\n", code)
+			fmt.Printf("Fingerprint:   %s\n\n", fingerprint)
+			fmt.Println("In the Ourchive app, open Contribution → Add a server and enter this code.")
+			fmt.Println("Check that the app shows the same fingerprint before approving.")
+			if !expires.IsZero() {
+				fmt.Printf("The code works until %s. Waiting for approval (Ctrl+C to cancel)…\n", expires.Local().Format("15:04"))
+			}
+		},
+	})
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+	if res.Reconnected {
+		fmt.Printf("\nPaired again: machine %q (node_id: %s) keeps its shared folders and settings\n", res.DisplayName, res.NodeID)
+	} else {
+		fmt.Printf("\nPaired: added machine %q (node_id: %s)\n", res.DisplayName, res.NodeID)
+	}
+	fmt.Printf("Config saved to %s\n", res.ConfigPath)
+	fmt.Printf("Start the headless agent with:\n  ourchive-agent run\n")
+}
+
 func runDaemon(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "Optional single config file (default: connect to all hubs in $HOME/.config/ourchive/hubs/)")
@@ -423,7 +470,7 @@ func runAutoUpdateLoop(ctx context.Context, exePath string, gs AgentGlobalSettin
 }
 
 func printUsage() {
-	fmt.Println("Usage: ourchive-agent <version|probe|list|enroll|run|status|logs|update|service>")
+	fmt.Println("Usage: ourchive-agent <version|probe|list|pair|enroll|run|status|logs|update|service>")
 }
 
 // runStatus asks the running service (ourchive-agent run, or the desktop app) for its status.

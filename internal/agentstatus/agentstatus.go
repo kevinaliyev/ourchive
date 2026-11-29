@@ -31,6 +31,9 @@ const (
 	RejectedUnknownNode = "unknown_node"
 	// RejectedKeyMismatch: the hub holds a different key for the node (reconnected elsewhere).
 	RejectedKeyMismatch = "key_mismatch"
+	// RejectedDeviceRevoked: the machine is a paired server whose device was revoked or dropped
+	// from its owner's device list.
+	RejectedDeviceRevoked = "device_revoked"
 )
 
 // HubStatus is a point-in-time view of one hub connection.

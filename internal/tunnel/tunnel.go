@@ -80,6 +80,10 @@ type NodeView struct {
 type Broker struct {
 	store *db.Store
 
+	// DeviceCheck, when set, is asked about machines that belong to a paired server's device
+	// (nodes.device_id). An error refuses the tunnel with "device revoked".
+	DeviceCheck func(ctx context.Context, deviceID string) error
+
 	mu    sync.RWMutex
 	nodes map[string]*ConnectedNode
 }
@@ -237,6 +241,49 @@ func (b *Broker) EnrollNode(ctx context.Context, req protocol.EnrollRequest) (*p
 	}, nil
 }
 
+// EnrollServerNode adds a paired server as one of its owner's machines. The machine's key is the
+// server's device key, and the node is linked to the device so revoking it shuts the tunnel. A
+// server that already has a machine gets that same machine back (renamed and re-described), so
+// running `ourchive-agent pair` again, or replaying a proof, never creates a second one.
+func (b *Broker) EnrollServerNode(ctx context.Context, ownerID, deviceID string, pub ed25519.PublicKey, req protocol.EnrollRequest) (*protocol.EnrollResponse, error) {
+	if len(pub) != ed25519.PublicKeySize {
+		return nil, errors.New("invalid device key")
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		displayName = "unnamed-server"
+	}
+	capsJSON, _ := json.Marshal(req.Compute)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+
+	var existingID, existingOwner string
+	err := b.store.DB.QueryRowContext(ctx, `SELECT id, owner_id FROM nodes WHERE device_id = ?`, deviceID).Scan(&existingID, &existingOwner)
+	switch {
+	case err == nil:
+		if existingOwner != ownerID {
+			return nil, errors.New("this server's machine belongs to another account")
+		}
+		if _, err := b.store.DB.ExecContext(ctx,
+			`UPDATE nodes SET public_key = ?, display_name = ?, os = ?, arch = ?, capabilities_json = ? WHERE id = ?`,
+			pubB64, displayName, req.OS, req.Arch, string(capsJSON), existingID); err != nil {
+			return nil, err
+		}
+		return &protocol.EnrollResponse{NodeID: existingID, DisplayName: displayName, Reconnected: true}, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return nil, err
+	}
+
+	nodeID := uuid.NewString()
+	if _, err := b.store.DB.ExecContext(ctx, `
+		INSERT INTO nodes (id, owner_id, display_name, public_key, status, os, arch, paused, upload_cap_mbps, allow_group_compute, capabilities_json, last_seen_at, created_at, device_id)
+		VALUES (?, ?, ?, ?, 'offline', ?, ?, 0, 0, 0, ?, ?, ?, ?)
+	`, nodeID, ownerID, displayName, pubB64, req.OS, req.Arch, string(capsJSON), nowStr, nowStr, deviceID); err != nil {
+		return nil, err
+	}
+	return &protocol.EnrollResponse{NodeID: nodeID, DisplayName: displayName}, nil
+}
+
 // reconnectNode re-keys an existing node for a reconnect token. Everything attached to the node
 // (mounts, shares, access rules, caps) stays; only its key and reported platform change. A tunnel
 // still open with the old key is closed.
@@ -300,7 +347,8 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var pubKey, displayName string
-	err = b.store.DB.QueryRowContext(r.Context(), `SELECT public_key, display_name FROM nodes WHERE id = ?`, nodeID).Scan(&pubKey, &displayName)
+	var deviceID sql.NullString
+	err = b.store.DB.QueryRowContext(r.Context(), `SELECT public_key, display_name, device_id FROM nodes WHERE id = ?`, nodeID).Scan(&pubKey, &displayName, &deviceID)
 	if err != nil {
 		http.Error(w, "unknown node", http.StatusUnauthorized)
 		return
@@ -308,6 +356,12 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 	if !VerifyHandshake(nodeID, ts, sig, pubKey) {
 		http.Error(w, "invalid signature", http.StatusUnauthorized)
 		return
+	}
+	if deviceID.Valid && b.DeviceCheck != nil {
+		if err := b.DeviceCheck(r.Context(), deviceID.String); err != nil {
+			http.Error(w, "device revoked", http.StatusUnauthorized)
+			return
+		}
 	}
 
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{

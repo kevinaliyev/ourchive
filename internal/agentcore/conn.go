@@ -329,6 +329,9 @@ func describeDialError(hubURL string, resp *http.Response, err error) error {
 			case "invalid signature":
 				return &RejectedError{Reason: agentstatus.RejectedKeyMismatch,
 					msg: host + " has a different key for this machine. It was probably reconnected from another install."}
+			case "device revoked":
+				return &RejectedError{Reason: agentstatus.RejectedDeviceRevoked,
+					msg: host + " no longer accepts this server: its owner removed it from their devices. Pair it again to reconnect."}
 			}
 		}
 		if body == "" || len(body) > 200 || strings.HasPrefix(body, "<") {

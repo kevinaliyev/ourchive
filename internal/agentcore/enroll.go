@@ -57,17 +57,8 @@ var ErrEnrollRejected = errors.New("enrollment rejected")
 // and writes the per-hub config file. It does not start a connection; pass the returned
 // ConfigPath to Runner.AddHub (or restart the agent) for that.
 func Enroll(ctx context.Context, opts EnrollOptions) (*EnrollResult, error) {
-	hubURL := NormalizeHubURL(opts.HubURL)
-	if hubURL == "" {
-		return nil, errors.New("hub URL is required")
-	}
-	parsed, err := url.Parse(hubURL)
-	if err != nil || parsed.Host == "" {
-		return nil, fmt.Errorf("invalid hub URL %q", hubURL)
-	}
-	// The token and every later tunnel byte travel over this address, so it must be https
-	// unless the hub runs on this computer.
-	if err := hubaddr.CheckTransport(parsed); err != nil {
+	hubURL, err := checkedHubURL(opts.HubURL)
+	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(opts.Token) == "" {
@@ -97,13 +88,36 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*EnrollResult, error) {
 		Arch:        runtime.GOARCH,
 		Compute:     compute.ProbeCompute(),
 	}
-	payload, _ := json.Marshal(reqBody)
+	return register(ctx, opts, hubURL, targetCfgPath, "/api/agent/enroll", reqBody, pub, priv)
+}
+
+// checkedHubURL normalizes a hub address and refuses plain http to another computer: enrollment
+// secrets and every later tunnel byte travel over it.
+func checkedHubURL(raw string) (string, error) {
+	hubURL := NormalizeHubURL(raw)
+	if hubURL == "" {
+		return "", errors.New("hub URL is required")
+	}
+	parsed, err := url.Parse(hubURL)
+	if err != nil || parsed.Host == "" {
+		return "", fmt.Errorf("invalid hub URL %q", hubURL)
+	}
+	if err := hubaddr.CheckTransport(parsed); err != nil {
+		return "", err
+	}
+	return hubURL, nil
+}
+
+// register posts an enrollment body to the hub and, on success, writes the per-hub config with
+// the machine's key. Token enrollment and paired servers share it.
+func register(ctx context.Context, opts EnrollOptions, hubURL, targetCfgPath, path string, body any, pub ed25519.PublicKey, priv ed25519.PrivateKey) (*EnrollResult, error) {
+	payload, _ := json.Marshal(body)
 
 	client := opts.HTTPClient
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hubURL+"/api/agent/enroll", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hubURL+path, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
