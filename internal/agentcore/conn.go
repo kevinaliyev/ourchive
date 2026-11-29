@@ -123,11 +123,21 @@ func connectAndServe(
 		upBps, downBps := meter.Sample()
 		// Re-check every heartbeat: an approval made in the app or the CLI, or a drive coming
 		// back, takes effect without a new push from the hub.
+		// The checks stat each folder, which can block for a long time on a sleeping network
+		// drive, so they run on a copy without holding the lock file requests need.
 		approved := currentApprovals(cfgPath)
+		cfgMu.RLock()
+		snap := *cfg
+		snap.Mounts = append([]protocol.FolderMount(nil), cfg.Mounts...)
+		cfgMu.RUnlock()
+		checked := validateMounts(snap.Mounts, snap.AllowedBaseDirs, approved)
 		cfgMu.Lock()
-		cfg.Mounts = validateMounts(cfg.Mounts, cfg.AllowedBaseDirs, approved)
-		manifest := buildManifest(cfg, computeCaps, upBps, downBps)
+		if sameMounts(cfg.Mounts, snap.Mounts) { // a settings push may have replaced them meanwhile
+			cfg.Mounts = checked
+		}
 		cfgMu.Unlock()
+		snap.Mounts = checked
+		manifest := buildManifest(&snap, computeCaps, upBps, downBps)
 		manifest.Usage = tracker.record(meter)
 
 		sendMu.Lock()
@@ -443,4 +453,17 @@ func describeDialError(hubURL string, resp *http.Response, err error) error {
 		return fmt.Errorf("can't reach %s: %w", host, uerr.Err)
 	}
 	return fmt.Errorf("can't reach %s: %w", host, err)
+}
+
+// sameMounts reports whether two mount lists name the same mounts and paths in the same order.
+func sameMounts(a, b []protocol.FolderMount) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].LocalPath != b[i].LocalPath || a[i].Enabled != b[i].Enabled {
+			return false
+		}
+	}
+	return true
 }

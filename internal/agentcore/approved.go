@@ -123,6 +123,11 @@ func seedApprovals(cfgPath string, mounts []protocol.FolderMount) []string {
 		return folders
 	}
 	for _, m := range mounts {
+		// A share already waiting for approval was never approved; don't let a missing list
+		// approve it.
+		if m.NeedsApproval {
+			continue
+		}
 		if abs, err := normalizeLocalPath(m.LocalPath); err == nil && !isApproved(folders, abs) {
 			folders = append(folders, abs)
 		}

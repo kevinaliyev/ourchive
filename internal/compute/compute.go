@@ -241,6 +241,25 @@ func ProbeFormatName(ctx context.Context, inputPath string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// looksLikeFileList catches playlist and concat files by their first bytes, for machines without
+// ffprobe (and as a second check with it).
+func looksLikeFileList(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 512)
+	n, _ := io.ReadFull(f, buf)
+	head := strings.ToLower(strings.TrimLeft(string(buf[:n]), string(rune(0xFEFF)) + " \t\r\n"))
+	for _, p := range []string{"#extm3u", "ffconcat", "<?xml", "<mpd", "#ext-x-", "[playlist]"} {
+		if strings.HasPrefix(head, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // refuseInputFormat reports whether a probed input format reads other files or URLs.
 func refuseInputFormat(formatName string) bool {
 	for _, f := range strings.Split(strings.ToLower(formatName), ",") {
@@ -472,7 +491,7 @@ func (cr *ConvertRunner) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Playlist and concatenation formats name other files to read; on another member's
 		// input that would read this machine's files into the output.
-		if refuseInputFormat(ProbeFormatName(r.Context(), inPath)) {
+		if refuseInputFormat(ProbeFormatName(r.Context(), inPath)) || looksLikeFileList(inPath) {
 			writeJSONErr(w, http.StatusUnprocessableEntity, "this kind of file (a playlist or a list of other files) can't be converted here")
 			return
 		}

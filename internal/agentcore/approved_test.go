@@ -99,3 +99,15 @@ func TestUnapprovedFolderIsNotMarked(t *testing.T) {
 		t.Fatalf("an unapproved folder was written to: %v", entries)
 	}
 }
+
+func TestSeedingSkipsWaitingShares(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "hub.json")
+	got := seedApprovals(cfgPath, []protocol.FolderMount{
+		{ID: "a", LocalPath: filepath.Join(dir, "ok")},
+		{ID: "b", LocalPath: filepath.Join(dir, "waiting"), NeedsApproval: true, Rejected: true},
+	})
+	if len(got) != 1 {
+		t.Fatalf("seeded %v; a waiting share must stay unapproved", got)
+	}
+}
