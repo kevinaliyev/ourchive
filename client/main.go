@@ -26,6 +26,7 @@ import (
 	"github.com/ourchive/ourchive/internal/agentlog"
 	"github.com/ourchive/ourchive/internal/clientcore"
 	"github.com/ourchive/ourchive/internal/prefs"
+	ourversion "github.com/ourchive/ourchive/internal/version"
 )
 
 // The web UI built with `npm run build:client` in ../web lands here.
@@ -33,8 +34,9 @@ import (
 //go:embed all:frontend/dist
 var embedded embed.FS
 
-// version is stamped by CI (version_release.go) or with -ldflags "-X main.version=v0.4.0".
-var version = "dev"
+// version is stamped by CI (version_release.go) or with -ldflags "-X main.version=v0.4.0". It
+// starts as the shared internal/version, the same one hubs report.
+var version = ourversion.Version
 
 const appID = "com.ourchive.client"
 

@@ -23,7 +23,7 @@ $targets = @(
 )
 
 $assets = [ordered]@{}
-$ldflags = "-s -w -X github.com/ourchive/ourchive/internal/updater.Version=$Version"
+$ldflags = "-s -w -X github.com/ourchive/ourchive/internal/updater.Version=$Version -X github.com/ourchive/ourchive/internal/version.Version=$Version"
 
 foreach ($t in $targets) {
     $name = "ourchive-agent-$($t.GOOS)-$($t.GOARCH)$($t.Ext)"

@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/ourchive/ourchive/internal/version"
 )
 
 // Version and SigningPubKeyB64 are stamped at build time via -ldflags:
@@ -23,7 +25,8 @@ import (
 //	-X github.com/ourchive/ourchive/internal/updater.Version=v0.3.0
 //	-X github.com/ourchive/ourchive/internal/updater.SigningPubKeyB64=<base64-ed25519-pub>
 var (
-	Version          = "0.3.0-dev"
+	// Version defaults to the shared internal/version, so stamping either works.
+	Version          = version.Version
 	SigningPubKeyB64 = ""
 )
 

@@ -29,7 +29,7 @@ jobs:
         run: |
           mkdir -p dist
           TARGETS=("windows/amd64" "darwin/arm64" "darwin/amd64" "linux/amd64" "linux/arm64")
-          LDFLAGS="-s -w -X github.com/ourchive/ourchive/internal/updater.Version=${TAG}"
+          LDFLAGS="-s -w -X github.com/ourchive/ourchive/internal/updater.Version=${TAG} -X github.com/ourchive/ourchive/internal/version.Version=${TAG}"
           # Releases are signed: agents built with the public key refuse an update whose checksum
           # isn't signed by the matching private key. Make a pair with `go run ./scripts/signhash -new`
           # and store both as repository secrets. Unsigned releases need the repository variable

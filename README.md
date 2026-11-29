@@ -231,4 +231,5 @@ See [docs/testing.md](docs/testing.md) for what each suite covers and the manual
 Cross-platform Agent release binaries:
 - **Windows**: `.\scripts\build-agent.ps1 -Version v0.3.0`
 - **macOS / Linux**: `./scripts/build-agent.sh v0.3.0`
-- **GitHub Releases**: `git tag v0.3.0 && git push --tags` triggers [.github/workflows/release-agent.yml](.github/workflows/release-agent.yml).
+- **GitHub Releases**: `git tag v0.3.0 && git push --tags` triggers [.github/workflows/release-agent.yml](.github/workflows/release-agent.yml). Releases must be signed: run `go run ./scripts/signhash -new` once and store the two lines it prints as the repository secrets `OURCHIVE_SIGNING_PUB_B64` and `OURCHIVE_SIGNING_KEY_B64` (or set the repository variable `OURCHIVE_ALLOW_UNSIGNED_AGENT=1` to publish unsigned ones).
+- **Versions**: the hub, the agent and the app share one version, `internal/version`. Builds stamp it with `-X github.com/ourchive/ourchive/internal/version.Version=<tag>`; the Docker image takes `--build-arg OURCHIVE_VERSION=<tag>`.

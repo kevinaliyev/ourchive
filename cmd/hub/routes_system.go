@@ -13,6 +13,7 @@ import (
 	"github.com/ourchive/ourchive/internal/clientdist"
 	"github.com/ourchive/ourchive/internal/settings"
 	"github.com/ourchive/ourchive/internal/storage"
+	"github.com/ourchive/ourchive/internal/version"
 )
 
 func (h *hubApp) registerSystemRoutes(appMux *http.ServeMux) {
@@ -67,7 +68,7 @@ func (h *hubApp) registerSystemRoutes(appMux *http.ServeMux) {
 			Status:         "ok",
 			HubID:          hubID,
 			HubPubkey:      hubPub,
-			Version:        "0.3.0",
+			Version:        version.Version,
 			AgentHandshake: 2,
 			APIVersion:     clientAPIVersion,
 			HubName:        h.hubName,

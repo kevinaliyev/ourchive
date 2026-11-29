@@ -10,6 +10,8 @@ RUN npm run build
 
 # Stage 2: Build Go Hub & cross-platform Agent binaries
 FROM golang:1.26-alpine AS go-builder
+# docker build --build-arg OURCHIVE_VERSION=v0.4.0 . stamps the hub and bundled agents.
+ARG OURCHIVE_VERSION=0.3.0-dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -19,15 +21,15 @@ COPY pkg/ ./pkg/
 COPY scripts/ ./scripts/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/ourchive-hub ./cmd/hub
+    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X github.com/ourchive/ourchive/internal/version.Version=${OURCHIVE_VERSION} -X github.com/ourchive/ourchive/internal/updater.Version=${OURCHIVE_VERSION}" -o /out/ourchive-hub ./cmd/hub
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out/dist \
-    && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o /out/dist/ourchive-agent-windows-amd64.exe ./cmd/agent \
-    && CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -ldflags="-s -w" -o /out/dist/ourchive-agent-darwin-amd64 ./cmd/agent \
-    && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -ldflags="-s -w" -o /out/dist/ourchive-agent-darwin-arm64 ./cmd/agent \
-    && CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -ldflags="-s -w" -o /out/dist/ourchive-agent-linux-amd64 ./cmd/agent \
-    && CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -ldflags="-s -w" -o /out/dist/ourchive-agent-linux-arm64 ./cmd/agent
+    && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -X github.com/ourchive/ourchive/internal/version.Version=${OURCHIVE_VERSION} -X github.com/ourchive/ourchive/internal/updater.Version=${OURCHIVE_VERSION}" -o /out/dist/ourchive-agent-windows-amd64.exe ./cmd/agent \
+    && CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -ldflags="-s -w -X github.com/ourchive/ourchive/internal/version.Version=${OURCHIVE_VERSION} -X github.com/ourchive/ourchive/internal/updater.Version=${OURCHIVE_VERSION}" -o /out/dist/ourchive-agent-darwin-amd64 ./cmd/agent \
+    && CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -ldflags="-s -w -X github.com/ourchive/ourchive/internal/version.Version=${OURCHIVE_VERSION} -X github.com/ourchive/ourchive/internal/updater.Version=${OURCHIVE_VERSION}" -o /out/dist/ourchive-agent-darwin-arm64 ./cmd/agent \
+    && CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -ldflags="-s -w -X github.com/ourchive/ourchive/internal/version.Version=${OURCHIVE_VERSION} -X github.com/ourchive/ourchive/internal/updater.Version=${OURCHIVE_VERSION}" -o /out/dist/ourchive-agent-linux-amd64 ./cmd/agent \
+    && CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -ldflags="-s -w -X github.com/ourchive/ourchive/internal/version.Version=${OURCHIVE_VERSION} -X github.com/ourchive/ourchive/internal/updater.Version=${OURCHIVE_VERSION}" -o /out/dist/ourchive-agent-linux-arm64 ./cmd/agent
 
 # Stage 3: Minimal production runtime
 FROM alpine:3.21

@@ -7,7 +7,7 @@ OUT_DIR="$(cd "$(dirname "$0")/.." && pwd)/dist"
 mkdir -p "$OUT_DIR"
 
 TARGETS=("windows/amd64" "darwin/arm64" "darwin/amd64" "linux/amd64" "linux/arm64")
-LDFLAGS="-s -w -X github.com/ourchive/ourchive/internal/updater.Version=${VERSION}"
+LDFLAGS="-s -w -X github.com/ourchive/ourchive/internal/updater.Version=${VERSION} -X github.com/ourchive/ourchive/internal/version.Version=${VERSION}"
 
 echo "{" > "$OUT_DIR/manifest.json"
 echo "  \"version\": \"${VERSION}\"," >> "$OUT_DIR/manifest.json"
