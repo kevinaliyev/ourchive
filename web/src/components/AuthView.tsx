@@ -53,6 +53,8 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
     }
   });
   const [busy, setBusy] = useState(false);
+  // In the app, the password form waits behind a button so the screen fits the small window.
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeysAvailable, setPasskeysAvailable] = useState(false);
   const [oidcProviders, setOidcProviders] = useState<{ id: string; name: string }[]>([]);
@@ -159,9 +161,10 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
 
   // The app signs in through the browser first: passkeys and SSO only work on the hub's website.
   const appBrowserSignIn = isClient && initialized && mode === "login";
+  const formHidden = appBrowserSignIn && !passwordOpen && !error;
 
   return (
-    <div className="auth-stage">
+    <div className={isClient ? "auth-stage client-compact" : "auth-stage"}>
       <div className="auth-card card">
         <div className="auth-brand">
           <span className="brand-mark" aria-hidden="true">
@@ -197,12 +200,32 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
         {appBrowserSignIn && (
           <>
             <BrowserSignInButton />
-            <div className="or-divider" role="separator">
-              <span>or use this hub&apos;s password</span>
-            </div>
+            {!formHidden && (
+              <div className="or-divider" role="separator">
+                <span>or use this hub&apos;s password</span>
+              </div>
+            )}
           </>
         )}
 
+        {formHidden ? (
+          <div className="auth-more">
+            <button type="button" className="btn" onClick={() => setPasswordOpen(true)}>
+              <KeyRound size={14} strokeWidth={1.6} />
+              <span>Use this hub&apos;s password</span>
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setError(null);
+                setMode("invite");
+              }}
+            >
+              Have an invite key? Create account
+            </button>
+          </div>
+        ) : (
         <form className="form-stack" onSubmit={handleSubmit}>
           {initialized && mode === "invite" && (
             <div className="field">
@@ -255,7 +278,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
                 name="username"
                 type="text"
                 autoComplete="username webauthn"
-                autoFocus={!appBrowserSignIn}
+                autoFocus={!appBrowserSignIn || passwordOpen}
                 aria-describedby="signin-heading"
                 spellCheck={false}
                 enterKeyHint="next"
@@ -418,6 +441,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
             </button>
           )}
         </form>
+        )}
       </div>
     </div>
   );

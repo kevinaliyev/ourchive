@@ -2746,8 +2746,10 @@ input[type="checkbox"][switch]:focus-visible {
   gap: var(--sp-2);
 }
 
-/* The app's first-run screen has to fit the compact window (420×680) without scrolling. */
-.client-welcome {
+/* The app's first-run and sign-in screens have to fit the compact window (420×680) without
+   scrolling. */
+.client-welcome,
+.client-compact {
   padding-block: var(--sp-4);
 }
 
@@ -2756,9 +2758,30 @@ input[type="checkbox"][switch]:focus-visible {
   flex: 1 1 auto;
 }
 
+/* The sign-in screen sits under the app's top bar, which already shows the brand. */
+.client-compact .auth-brand {
+  display: none;
+}
+
+.client-compact .page-title {
+  margin-top: 0 !important;
+}
+
+.auth-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-5);
+}
+
+.auth-more > .btn {
+  justify-content: center;
+}
+
 @media (max-width: 480px) {
   /* A card inside a window this narrow only costs width and height. */
-  .client-welcome .auth-card {
+  .client-welcome .auth-card,
+  .client-compact .auth-card {
     background: none;
     border: 0;
     box-shadow: none;

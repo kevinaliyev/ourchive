@@ -62,6 +62,7 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 ### Desktop app: everyday use
 
 1. **Sign-in screen.** On a hub you aren't signed in to, the top button is "Sign in with your browser".
+   - In the compact window (for example after signing out) the screen fits without a scrollbar and shows no second logo. The password form opens from "Use this hub's password" and focuses the email field.
    - With the browser already signed in, approving there signs the app in.
    - While it waits, the button reads "Open your browser again".
 2. **Open from the website.** On the hub's Contribution page in a browser, press "Open Ourchive app".
