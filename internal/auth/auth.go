@@ -42,6 +42,8 @@ var (
 	ErrInvalidInvite      = errors.New("invalid, expired, or revoked invite key")
 	ErrInviteForbidden    = errors.New("you do not have permission to create invite keys")
 	ErrInviteQuotaReached = errors.New("you have reached your invite key quota")
+	// ErrAccountDisabled is returned for a member a Host Admin disabled.
+	ErrAccountDisabled = errors.New("this account is disabled; ask the hub's admin")
 
 	usernameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,30}[a-z0-9]$`)
 )
@@ -62,6 +64,8 @@ type User struct {
 	// AdminLabel is an admin-only note. Only ListUsers (an admin endpoint) fills it in;
 	// it must never be sent to the member it describes.
 	AdminLabel string `json:"admin_label,omitempty"`
+	// Disabled is set (admin listings only) when a Host Admin disabled the member.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // Label returns a human-readable identifier for audit logs.
@@ -410,6 +414,12 @@ func (s *Service) Authenticate(ctx context.Context, identifier, password string)
 }
 
 func (s *Service) CreateSession(ctx context.Context, userID string, ttl time.Duration) (string, time.Time, error) {
+	// Every sign-in method (password, passkey, OIDC, the app's handoff, key sign-in) ends here.
+	if disabled, err := s.IsDisabled(ctx, userID); err != nil {
+		return "", time.Time{}, err
+	} else if disabled {
+		return "", time.Time{}, ErrAccountDisabled
+	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", time.Time{}, err
@@ -459,7 +469,7 @@ func (s *Service) sessionUser(ctx context.Context, sessionID, key string) (*User
 		SELECT u.id, u.email, u.username, u.display_name, u.role, u.invited_by, u.invite_key_id, u.can_invite, u.invite_quota, u.created_at, s.expires_at
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
-		WHERE s.id = ?
+		WHERE s.id = ? AND u.disabled_at IS NULL
 	`, key).Scan(
 		&u.ID, &rawEmail, &username, &u.DisplayName, &u.Role,
 		&invitedBy, &inviteKeyID, &canInvite, &u.InviteQuota, &u.CreatedAt, &expiresRaw,
@@ -487,6 +497,39 @@ func (s *Service) sessionUser(ctx context.Context, sessionID, key string) (*User
 	}
 	u.CanInvite = canInvite == 1
 	return &u, nil
+}
+
+// IsDisabled reports whether a Host Admin disabled userID.
+func (s *Service) IsDisabled(ctx context.Context, userID string) (bool, error) {
+	var at sql.NullString
+	err := s.store.DB.QueryRowContext(ctx, `SELECT disabled_at FROM users WHERE id = ?`, userID).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	return at.Valid && at.String != "", nil
+}
+
+// SetDisabled disables or re-enables a member. Disabling ends their sessions; nothing they own
+// (machines, shares, groups, history) is removed.
+func (s *Service) SetDisabled(ctx context.Context, userID string, disabled bool) error {
+	var at any
+	if disabled {
+		at = time.Now().UTC().Format(time.RFC3339)
+	}
+	res, err := s.store.DB.ExecContext(ctx, `UPDATE users SET disabled_at = ? WHERE id = ?`, at, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if disabled {
+		return s.DeleteAllSessionsForUser(ctx, userID)
+	}
+	return nil
 }
 
 // SessionCreatedAt says when the session behind token was opened, for actions that need a recent
@@ -545,7 +588,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 		SELECT u.id, u.email, u.username, u.display_name, u.role,
 		       u.invited_by, COALESCE(inv.display_name, ''),
 		       u.invite_key_id, COALESCE(ik.code_prefix, ''),
-		       u.can_invite, u.invite_quota, u.created_at, u.admin_label
+		       u.can_invite, u.invite_quota, u.created_at, u.admin_label, COALESCE(u.disabled_at, '') != ''
 		FROM users u
 		LEFT JOIN users inv ON inv.id = u.invited_by
 		LEFT JOIN invite_keys ik ON ik.id = u.invite_key_id
@@ -564,7 +607,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 		if err := rows.Scan(
 			&u.ID, &rawEmail, &username, &u.DisplayName, &u.Role,
 			&invitedBy, &invitedByName, &inviteKeyID, &inviteKeyPrefix,
-			&canInvite, &u.InviteQuota, &u.CreatedAt, &u.AdminLabel,
+			&canInvite, &u.InviteQuota, &u.CreatedAt, &u.AdminLabel, &u.Disabled,
 		); err != nil {
 			return nil, err
 		}

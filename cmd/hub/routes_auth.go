@@ -62,7 +62,7 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 		}
 		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
 		if err != nil {
-			http.Redirect(w, r, "/?auth_error="+url.QueryEscape("failed to create session"), http.StatusFound)
+			http.Redirect(w, r, "/?auth_error="+url.QueryEscape(sessionErrorText(err)), http.StatusFound)
 			return
 		}
 		auth.SetSessionCookie(w, r, sid, exp)
@@ -115,7 +115,7 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 		}
 		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create session")
+			writeSessionError(w, err)
 			return
 		}
 		auth.SetSessionCookie(w, r, sid, exp)
@@ -299,7 +299,7 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 		}
 		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create session")
+			writeSessionError(w, err)
 			return
 		}
 		auth.SetSessionCookie(w, r, sid, exp)
@@ -356,7 +356,7 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 		}
 		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create session")
+			writeSessionError(w, err)
 			return
 		}
 		auth.SetSessionCookie(w, r, sid, exp)
@@ -414,7 +414,7 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 		}
 		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create session")
+			writeSessionError(w, err)
 			return
 		}
 		auth.SetSessionCookie(w, r, sid, exp)
@@ -580,6 +580,39 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 		})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}))
+
+	// Disable a member instead of deleting them: sign-in, sessions, their machines' tunnels,
+	// their public links and their invites stop; nothing is removed, and Enable undoes it.
+	setDisabled := func(disabled bool) http.HandlerFunc {
+		return authSvc.RequireRoles([]string{auth.RoleHostAdmin}, func(w http.ResponseWriter, r *http.Request) {
+			id := r.PathValue("id")
+			me := auth.UserFromContext(r.Context())
+			if me.ID == id {
+				writeError(w, http.StatusBadRequest, "you cannot disable your own account")
+				return
+			}
+			if err := authSvc.SetDisabled(r.Context(), id, disabled); err != nil {
+				writeError(w, http.StatusNotFound, "user not found")
+				return
+			}
+			if disabled && h.broker != nil {
+				for _, nodeID := range h.broker.OwnedNodeIDs(r.Context(), id) {
+					h.broker.DisconnectNode(nodeID)
+				}
+			}
+			action := "user.enabled"
+			if disabled {
+				action = "user.disabled"
+			}
+			auditSvc.Log(r.Context(), audit.Entry{
+				Category: audit.CategoryCore, Action: action, ActorID: me.ID, ActorLabel: me.Label(),
+				TargetType: "user", TargetID: id, IPAddress: audit.ClientIP(r),
+			})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "disabled": disabled})
+		})
+	}
+	appMux.HandleFunc("POST /api/users/{id}/disable", setDisabled(true))
+	appMux.HandleFunc("POST /api/users/{id}/enable", setDisabled(false))
 
 	appMux.HandleFunc("DELETE /api/users/{id}", authSvc.RequireRoles([]string{auth.RoleHostAdmin}, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

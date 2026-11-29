@@ -119,7 +119,7 @@ func (h *hubApp) registerClientRoutes(appMux *http.ServeMux) {
 		}
 		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create session")
+			writeSessionError(w, err)
 			return
 		}
 		auditSvc.Log(r.Context(), audit.Entry{

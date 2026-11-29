@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -424,4 +425,21 @@ func setupCodeOK(want, got string) bool {
 		return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(s)))
 	}
 	return subtle.ConstantTimeCompare([]byte(norm(want)), []byte(norm(got))) == 1
+}
+
+// writeSessionError answers a failed sign-in at the point a session is created: a disabled
+// member gets a clear 403, anything else a 500.
+func writeSessionError(w http.ResponseWriter, err error) {
+	if errors.Is(err, auth.ErrAccountDisabled) {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "failed to create session")
+}
+
+func sessionErrorText(err error) string {
+	if errors.Is(err, auth.ErrAccountDisabled) {
+		return err.Error()
+	}
+	return "failed to create session"
 }

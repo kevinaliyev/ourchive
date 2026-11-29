@@ -49,12 +49,12 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 		}
 		sid, exp, err := authSvc.CreateSession(r.Context(), u.ID, auth.DefaultSessionTTL)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create session")
+			writeSessionError(w, err)
 			return
 		}
 		if err := idSvc.TagSession(r.Context(), sid, res.DeviceID); err != nil {
 			_ = authSvc.DeleteSession(r.Context(), sid)
-			writeError(w, http.StatusInternalServerError, "failed to create session")
+			writeSessionError(w, err)
 			return
 		}
 		auth.SetSessionCookie(w, r, sid, exp)

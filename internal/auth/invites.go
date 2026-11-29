@@ -369,6 +369,11 @@ func (s *Service) redeemInvite(ctx context.Context, code, normEmail, normUsernam
 	if revokedAt.Valid && revokedAt.String != "" {
 		return nil, "", ErrInvalidInvite
 	}
+	// A disabled member's invites stop working with them.
+	var creatorDisabled sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT disabled_at FROM users WHERE id = ?`, createdBy).Scan(&creatorDisabled); err == nil && creatorDisabled.Valid && creatorDisabled.String != "" {
+		return nil, "", ErrInvalidInvite
+	}
 	if expiresAt.Valid && expiresAt.String != "" {
 		if t, perr := time.Parse(time.RFC3339, expiresAt.String); perr == nil && time.Now().UTC().After(t) {
 			return nil, "", ErrInvalidInvite

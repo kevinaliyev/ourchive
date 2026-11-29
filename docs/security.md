@@ -63,6 +63,14 @@ Every sensitive action (auth events, invite creation/redemption, node enrollment
 
 ---
 
+## Disabling a member
+
+Host Admins can **disable** a member instead of deleting them. A disabled member's sessions end
+and every sign-in method refuses them (password, passkey, OIDC, the app's browser handoff, key
+sign-in); their machines are disconnected and refused; their public share links answer "not
+found"; and invites they created stop working. Nothing is removed, and **Enable** restores it all.
+Deleting a member still removes their account and everything tied to it on the hub.
+
 ## Sign-in hardening
 
 - **Sessions are stored hashed.** The database holds a SHA-256 of each session token, so a copy of

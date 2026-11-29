@@ -21,6 +21,8 @@ export interface User {
   can_invite: boolean;
   invite_quota: number;
   created_at: string;
+  /** Admin listings only: a Host Admin disabled this member. */
+  disabled?: boolean;
 }
 
 export interface AuthStatus {
@@ -429,6 +431,8 @@ export const api = {
   updateUserInvitePerms: (id: string, body: { can_invite: boolean; invite_quota: number }) =>
     request<{ ok: boolean }>(`/api/users/${id}/invite-permissions`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteUser: (id: string) => request<{ ok: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
+  setUserDisabled: (id: string, disabled: boolean) =>
+    request<{ ok: boolean }>(`/api/users/${id}/${disabled ? "disable" : "enable"}`, { method: "POST" }),
 
   listInvites: () => request<{ invites: InviteKey[] }>("/api/invites"),
   createInvite: (body: {

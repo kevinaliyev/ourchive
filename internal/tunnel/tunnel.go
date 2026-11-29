@@ -463,8 +463,10 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var pubKey, displayName string
-	var deviceID sql.NullString
-	err = b.store.DB.QueryRowContext(r.Context(), `SELECT public_key, display_name, device_id FROM nodes WHERE id = ?`, nodeID).Scan(&pubKey, &displayName, &deviceID)
+	var deviceID, ownerDisabled sql.NullString
+	err = b.store.DB.QueryRowContext(r.Context(), `
+		SELECT n.public_key, n.display_name, n.device_id, u.disabled_at
+		FROM nodes n JOIN users u ON u.id = n.owner_id WHERE n.id = ?`, nodeID).Scan(&pubKey, &displayName, &deviceID, &ownerDisabled)
 	if err != nil {
 		http.Error(w, "unknown node", http.StatusUnauthorized)
 		return
@@ -477,6 +479,11 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	if !valid {
 		http.Error(w, "invalid signature", http.StatusUnauthorized)
+		return
+	}
+	if ownerDisabled.Valid && ownerDisabled.String != "" {
+		// Not final for the agent: the owner may be enabled again.
+		http.Error(w, "the owner's account is disabled", http.StatusForbidden)
 		return
 	}
 	if deviceID.Valid && b.DeviceCheck != nil {

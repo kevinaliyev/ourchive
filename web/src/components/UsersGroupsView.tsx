@@ -210,8 +210,33 @@ export function UsersGroupsView({ currentUser, netConfig, onSettingsSaved, onAnn
     }
   }
 
+  async function handleToggleDisabled(u: User) {
+    const next = !u.disabled;
+    if (
+      next &&
+      !window.confirm(
+        `Disable ${u.display_name}? They're signed out and can't sign in, their machines disconnect, and their public links and invites stop working. Nothing is deleted; you can enable them again.`,
+      )
+    )
+      return;
+    setError(null);
+    try {
+      await api.setUserDisabled(u.id, next);
+      await refreshCore();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update the member");
+    }
+  }
+
   async function handleDeleteUser(u: User) {
-    if (!window.confirm(`Delete account for ${u.display_name}?`)) return;
+    if (
+      !window.confirm(
+        `Delete ${u.display_name} for good? This removes their account and, with it, their machines and shared folders on this hub, their share links, access rules, tags and group memberships. Files on their computers aren't touched.
+
+To stop them without losing anything, disable them instead.`,
+      )
+    )
+      return;
     setError(null);
     try {
       await api.deleteUser(u.id);
@@ -532,7 +557,14 @@ export function UsersGroupsView({ currentUser, netConfig, onSettingsSaved, onAnn
                 <tbody>
                   {users.map((u) => (
                     <tr key={u.id}>
-                      <td>{u.display_name}</td>
+                      <td>
+                        {u.display_name}
+                        {u.disabled && (
+                          <span className="tag-chip" style={{ marginLeft: 6 }}>
+                            Disabled
+                          </span>
+                        )}
+                      </td>
                       <td className="mono">
                         {u.username ? `@${u.username}` : ""}
                         {u.username && u.email ? " · " : ""}
@@ -587,6 +619,11 @@ export function UsersGroupsView({ currentUser, netConfig, onSettingsSaved, onAnn
                         </td>
                       )}
                       <td className="num-col">
+                        {isHostAdmin && u.id !== currentUser.id && (
+                          <button type="button" className="btn btn-sm" style={{ marginRight: 6 }} onClick={() => void handleToggleDisabled(u)}>
+                            {u.disabled ? "Enable" : "Disable"}
+                          </button>
+                        )}
                         {isHostAdmin && u.id !== currentUser.id && (
                           <button
                             type="button"

@@ -467,6 +467,20 @@ func scanShareRow(r rowScanner, baseURL string) (ShareLink, error) {
 
 // --- Isolated Share Subdomain HTTP Handler ---
 
+// publicShare looks up a share for the public share host. Links made by a member a Host Admin
+// disabled stop working (the record stays, and works again if the member is enabled).
+func (s *Service) publicShare(ctx context.Context, slug string) (*ShareLink, error) {
+	sl, err := s.GetBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	var disabled sql.NullString
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT disabled_at FROM users WHERE id = ?`, sl.CreatedBy).Scan(&disabled); err == nil && disabled.Valid && disabled.String != "" {
+		return nil, auth.ErrNotFound
+	}
+	return sl, nil
+}
+
 func (s *Service) ShareHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
@@ -643,7 +657,7 @@ func (s *Service) isUnlocked(r *http.Request, sl *ShareLink) bool {
 
 func (s *Service) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	sl, err := s.GetBySlug(r.Context(), slug)
+	sl, err := s.publicShare(r.Context(), slug)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -679,7 +693,7 @@ func (s *Service) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 	slug := r.PathValue("slug")
-	sl, err := s.GetBySlug(r.Context(), slug)
+	sl, err := s.publicShare(r.Context(), slug)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(renderSimplePage("Not found", "This share link does not exist or has been revoked.")))
@@ -804,7 +818,7 @@ func (s *Service) handleSharePage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleOEmbed(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	sl, err := s.GetBySlug(r.Context(), slug)
+	sl, err := s.publicShare(r.Context(), slug)
 	if err != nil || sl.Expired || sl.HasPassword {
 		http.NotFound(w, r)
 		return
@@ -838,7 +852,7 @@ func (s *Service) handleOEmbed(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleThumb(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	sl, err := s.GetBySlug(r.Context(), slug)
+	sl, err := s.publicShare(r.Context(), slug)
 	if err != nil || sl.Expired || sl.HasPassword || sl.IsDir {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -898,7 +912,7 @@ func (s *Service) handleRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := r.PathValue("slug")
-	sl, err := s.GetBySlug(r.Context(), slug)
+	sl, err := s.publicShare(r.Context(), slug)
 	if err != nil {
 		http.NotFound(w, r)
 		return
