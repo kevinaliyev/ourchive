@@ -199,15 +199,9 @@ func main() {
 		}
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 
-		// CSRF defense-in-depth: block cross-site browser mutations on /api/* (excluding CLI agent enrollment).
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/agent/enroll" {
-			switch r.Method {
-			case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-				if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
-					writeError(w, http.StatusForbidden, "cross-site request blocked")
-					return
-				}
-			}
+		if blockedCrossOrigin(r) {
+			writeError(w, http.StatusForbidden, "cross-site request blocked")
+			return
 		}
 
 		appMux.ServeHTTP(w, r)
@@ -367,4 +361,24 @@ func setBaselineHeaders(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 	}
+}
+
+// blockedCrossOrigin is the hub's CSRF check: a browser may change things through /api only
+// from the hub's own pages. Requests a browser marks as coming from another site, or from another
+// origin on the same site (a sibling subdomain such as the share host, which session cookies
+// still reach), are refused. Requests without fetch metadata (the agent, the desktop app's proxy,
+// scripts) aren't browser cross-origin requests and pass.
+func blockedCrossOrigin(r *http.Request) bool {
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		return false
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	switch strings.ToLower(r.Header.Get("Sec-Fetch-Site")) {
+	case "", "same-origin", "none":
+		return false
+	}
+	return true
 }

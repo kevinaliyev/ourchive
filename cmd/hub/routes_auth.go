@@ -582,9 +582,17 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, "you cannot delete your own account")
 			return
 		}
+		var machines []string
+		if h.broker != nil {
+			machines = h.broker.OwnedNodeIDs(r.Context(), id)
+		}
 		if err := authSvc.DeleteUser(r.Context(), id); err != nil {
 			writeError(w, http.StatusNotFound, "user not found")
 			return
+		}
+		// Their machines went with them; close any that are still connected.
+		for _, nodeID := range machines {
+			h.broker.DisconnectNode(nodeID)
 		}
 		auditSvc.Log(r.Context(), audit.Entry{
 			Category:   audit.CategoryCore,

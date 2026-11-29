@@ -55,6 +55,16 @@ type Service struct {
 	hubPub ed25519.PublicKey
 	// Now is the clock; tests replace it.
 	Now func() time.Time
+	// DevicesChanged, when set, runs after anything that can revoke one of userID's devices (a
+	// new device list, a revoked device or key, a move, a re-link), so the hub can close the live
+	// tunnels of servers that may no longer connect.
+	DevicesChanged func(ctx context.Context, userID string)
+}
+
+func (s *Service) devicesChanged(ctx context.Context, userID string) {
+	if s.DevicesChanged != nil && userID != "" {
+		s.DevicesChanged(ctx, userID)
+	}
 }
 
 // New makes a Service for the hub whose key is hubKey.
@@ -392,6 +402,9 @@ func (s *Service) Relink(ctx context.Context, req RelinkRequest) (*SignInResult,
 		res = &SignInResult{UserID: userID, DeviceID: deviceID}
 		return err
 	})
+	if err == nil {
+		s.devicesChanged(ctx, res.UserID)
+	}
 	return res, err
 }
 
@@ -404,6 +417,7 @@ func (s *Service) PutRoster(ctx context.Context, signed identity.Signed) (*ident
 	if err != nil {
 		return nil, badRequest("device list is invalid")
 	}
+	var userID string
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
 		key, err := activeKeyByPubkey(ctx, tx, r.AccountPubkey)
 		if err != nil {
@@ -412,11 +426,13 @@ func (s *Service) PutRoster(ctx context.Context, signed identity.Signed) (*ident
 		if err := s.storeRoster(ctx, tx, key, r, signed); err != nil {
 			return err
 		}
+		userID = key.UserID
 		return endSessionsOfUnlistedDevices(ctx, tx, key.UserID, r)
 	})
 	if err != nil {
 		return nil, err
 	}
+	s.devicesChanged(ctx, userID)
 	return r, nil
 }
 
@@ -452,6 +468,9 @@ func (s *Service) Move(ctx context.Context, req MoveRequest) (*SignInResult, err
 		res = &SignInResult{UserID: old.UserID, DeviceID: deviceID}
 		return err
 	})
+	if err == nil {
+		s.devicesChanged(ctx, res.UserID)
+	}
 	return res, err
 }
 
@@ -596,6 +615,7 @@ func (s *Service) ForUser(ctx context.Context, userID string) (*UserIdentity, er
 
 // RevokeKey revokes one of a user's account keys and ends app sessions of its devices.
 func (s *Service) RevokeKey(ctx context.Context, userID, keyID string) error {
+	defer s.devicesChanged(ctx, userID)
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE account_keys SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, s.nowStr(), keyID, userID)
 		if err != nil {
@@ -611,6 +631,7 @@ func (s *Service) RevokeKey(ctx context.Context, userID, keyID string) error {
 
 // RevokeDevice revokes a device for good and ends its app sessions.
 func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID string) error {
+	defer s.devicesChanged(ctx, userID)
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE devices SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, s.nowStr(), deviceID, userID)
 		if err != nil {

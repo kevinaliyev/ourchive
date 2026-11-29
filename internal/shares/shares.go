@@ -18,7 +18,6 @@ import (
 	"io"
 	"math"
 	"math/big"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -573,22 +572,37 @@ func (s *Service) handleBrandLogo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) allowIP(r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
+	// 5 req/sec refill, burst 60, per client address.
+	return s.take(audit.ClientIP(r), 60, 5.0)
+}
+
+// allowUnlock limits password tries on one share from one address: 10 at once, then one every
+// 6 seconds. Each try runs a memory-hard password hash, so this also bounds what a flood costs.
+func (s *Service) allowUnlock(r *http.Request, slug string) bool {
+	return s.take("unlock|"+slug+"|"+audit.ClientIP(r), 10, 1.0/6)
+}
+
+// take spends one token from key's bucket (burst tokens, refilled at perSec) and reports whether
+// there was one.
+func (s *Service) take(key string, burst, perSec float64) bool {
 	s.rateMu.Lock()
 	defer s.rateMu.Unlock()
 	now := time.Now()
-	b, ok := s.rateByIP[host]
-	if !ok {
-		b = &ipBucket{tokens: 60, last: now}
-		s.rateByIP[host] = b
+	if len(s.rateByIP) > 50_000 {
+		for k, b := range s.rateByIP {
+			if now.Sub(b.last) > 15*time.Minute {
+				delete(s.rateByIP, k)
+			}
+		}
 	}
-	elapsed := now.Sub(b.last).Seconds()
-	b.tokens += elapsed * 5.0 // 5 req/sec refill, burst 60
-	if b.tokens > 60 {
-		b.tokens = 60
+	b, ok := s.rateByIP[key]
+	if !ok {
+		b = &ipBucket{tokens: burst, last: now}
+		s.rateByIP[key] = b
+	}
+	b.tokens += now.Sub(b.last).Seconds() * perSec
+	if b.tokens > burst {
+		b.tokens = burst
 	}
 	b.last = now
 	if b.tokens < 1 {
@@ -622,6 +636,12 @@ func (s *Service) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if !s.allowUnlock(r, slug) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "too many password attempts; please wait a minute", http.StatusTooManyRequests)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	_ = r.ParseForm()
 	pw := r.FormValue("password")
 	if !auth.VerifyPassword(pw, sl.passwordHash) {

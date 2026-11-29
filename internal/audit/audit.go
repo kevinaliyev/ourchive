@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net"
-	"net/http"
 	"strings"
 	"time"
 
@@ -54,27 +52,6 @@ func NewService(store *db.Store, settingsStore *settings.Store) *Service {
 		store:    store,
 		settings: settingsStore,
 	}
-}
-
-// ClientIP extracts the client IP from X-Forwarded-For, X-Real-IP, or RemoteAddr.
-func ClientIP(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 {
-			return strings.TrimSpace(parts[0])
-		}
-	}
-	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-		return xri
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
-	}
-	return r.RemoteAddr
 }
 
 // Log records an audit event if allowed by the global Host Admin policy.

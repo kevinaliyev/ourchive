@@ -82,7 +82,8 @@ type Broker struct {
 	store *db.Store
 
 	// DeviceCheck, when set, is asked about machines that belong to a paired server's device
-	// (nodes.device_id). An error refuses the tunnel with "device revoked".
+	// (nodes.device_id). ErrDeviceRevoked refuses the tunnel with "device revoked" and closes a
+	// live one; any other error is treated as temporary.
 	DeviceCheck func(ctx context.Context, deviceID string) error
 
 	mu    sync.RWMutex
@@ -396,7 +397,13 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	if deviceID.Valid && b.DeviceCheck != nil {
 		if err := b.DeviceCheck(r.Context(), deviceID.String); err != nil {
-			http.Error(w, "device revoked", http.StatusUnauthorized)
+			if errors.Is(err, ErrDeviceRevoked) {
+				http.Error(w, "device revoked", http.StatusUnauthorized)
+			} else {
+				// Not final: the agent keeps retrying, unlike after a 401.
+				log.Printf("device check for %s failed: %v", nodeID, err)
+				http.Error(w, "could not check this machine's device; try again", http.StatusServiceUnavailable)
+			}
 			return
 		}
 	}
@@ -490,7 +497,17 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 	// Reader loop for Agent -> Hub hello/heartbeat messages.
 	scanner := bufio.NewScanner(ctrlStream)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	lastDeviceCheck := time.Now()
 	for scanner.Scan() {
+		// A device removed while connected is normally dropped at once (RecheckDevices); this
+		// catches anything that slipped past, within about a minute of heartbeats.
+		if time.Since(lastDeviceCheck) > time.Minute {
+			lastDeviceCheck = time.Now()
+			if b.deviceRevoked(connCtx, nodeID) {
+				log.Printf("agent %s (%s): its device was revoked; closing the tunnel", displayName, nodeID)
+				return
+			}
+		}
 		var env protocol.ControlEnvelope
 		if err := json.Unmarshal(scanner.Bytes(), &env); err != nil {
 			continue
@@ -577,6 +594,72 @@ func (b *Broker) PushConfig(ctx context.Context, nodeID string) {
 	case cn.configCh <- cfg:
 	default:
 	}
+}
+
+// ErrDeviceRevoked is what DeviceCheck returns for a device that may no longer act: revoked,
+// its account key revoked, or dropped from its owner's device list.
+var ErrDeviceRevoked = errors.New("device revoked")
+
+// deviceRevoked reports whether nodeID is linked to a device that DeviceCheck says is revoked.
+// Machines without a device, and checks that fail for other reasons, count as not revoked.
+func (b *Broker) deviceRevoked(ctx context.Context, nodeID string) bool {
+	if b.DeviceCheck == nil {
+		return false
+	}
+	var deviceID sql.NullString
+	if err := b.store.DB.QueryRowContext(ctx, `SELECT device_id FROM nodes WHERE id = ?`, nodeID).Scan(&deviceID); err != nil {
+		// A machine deleted from the hub (its owner removed, say) has no business staying on.
+		return errors.Is(err, sql.ErrNoRows)
+	}
+	if !deviceID.Valid {
+		return false
+	}
+	return errors.Is(b.DeviceCheck(ctx, deviceID.String), ErrDeviceRevoked)
+}
+
+// RecheckDevices closes the live tunnel of every machine of ownerID whose device may no longer
+// act. It runs after anything that can revoke a device: a new device list, an admin revoking a
+// device or key, a move to a new identity, a re-link. The agent's reconnect is then refused.
+func (b *Broker) RecheckDevices(ctx context.Context, ownerID string) {
+	rows, err := b.store.DB.QueryContext(ctx, `SELECT id FROM nodes WHERE owner_id = ? AND device_id IS NOT NULL`, ownerID)
+	if err != nil {
+		log.Printf("recheck devices for %s: %v", ownerID, err)
+		return
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	_ = rows.Close()
+	for _, id := range ids {
+		b.mu.RLock()
+		_, live := b.nodes[id]
+		b.mu.RUnlock()
+		if live && b.deviceRevoked(ctx, id) {
+			log.Printf("closing tunnel of %s: its device was revoked", id)
+			b.DisconnectNode(id)
+		}
+	}
+}
+
+// OwnedNodeIDs lists ownerID's machines, so their tunnels can be closed when the owner is removed.
+func (b *Broker) OwnedNodeIDs(ctx context.Context, ownerID string) []string {
+	rows, err := b.store.DB.QueryContext(ctx, `SELECT id FROM nodes WHERE owner_id = ?`, ownerID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // DisconnectNode closes an active Agent tunnel (used when deleting/revoking a node).

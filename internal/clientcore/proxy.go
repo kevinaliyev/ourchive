@@ -49,11 +49,11 @@ func (c *Core) newProxy() http.Handler {
 			c.captureSession(hub, resp)
 			resp.Header.Del("Set-Cookie")
 			rewriteLocation(hub, resp)
-			// Defence in depth: anything the hub returns without its own CSP must not be able to
-			// run script in the app's origin if it is ever rendered as a document.
-			if resp.Header.Get("Content-Security-Policy") == "" {
-				resp.Header.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-			}
+			// Nothing a hub returns may run script in the app's origin, where it could call the
+			// /_client bridge. The hub's own policy is replaced, not kept: a hostile hub could
+			// otherwise send a permissive one with an HTML file.
+			resp.Header.Del("Content-Security-Policy-Report-Only")
+			resp.Header.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 			resp.Header.Set("X-Content-Type-Options", "nosniff")
 			return nil
 		},

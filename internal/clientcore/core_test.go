@@ -141,6 +141,12 @@ func newFakeHub(t *testing.T, apiVersion int) *fakeHub {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, "<script>evil()</script>")
 	})
+	// A hostile hub sending its own permissive policy with HTML.
+	mux.HandleFunc("GET /api/page-permissive", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Security-Policy", "script-src 'unsafe-inline'")
+		_, _ = io.WriteString(w, "<script>fetch('/_client/agent/enroll')</script>")
+	})
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "event: hello\ndata: 1\n\n")
@@ -391,6 +397,10 @@ func TestProxyRewritesRedirectsAndSandboxesDocuments(t *testing.T) {
 	resp, _ = h.do(t, http.MethodGet, "/api/page", nil, nil)
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
 		t.Fatalf("hub HTML must be sandboxed in the app origin, got CSP %q", csp)
+	}
+	resp, _ = h.do(t, http.MethodGet, "/api/page-permissive", nil, nil)
+	if csp := resp.Header.Get("Content-Security-Policy"); csp != "default-src 'none'; sandbox" {
+		t.Fatalf("a hub's own policy must be replaced by the sandbox, got CSP %q", csp)
 	}
 }
 

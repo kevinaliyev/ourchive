@@ -139,6 +139,8 @@ func (s *Service) CompletePairing(ctx context.Context, userID, code string, req 
 	if d := roster.Device(cert.DevicePubkey); d == nil || d.Kind != identity.KindServer {
 		return badRequest("the device list must name the server")
 	}
+	// The new device list may also leave devices out.
+	defer s.devicesChanged(ctx, userID)
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		p, err := s.pairing(ctx, tx, code)
 		if err != nil {

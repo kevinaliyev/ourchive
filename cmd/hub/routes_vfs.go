@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -198,6 +199,7 @@ func (h *hubApp) registerVFSRoutes(appMux *http.ServeMux) {
 
 		if data, err := os.ReadFile(cacheFile); err == nil && len(data) > 0 {
 			w.Header().Set("Content-Type", "image/webp")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 			w.Header().Set("Cache-Control", "public, max-age=86400")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(data)
@@ -228,7 +230,13 @@ func (h *hubApp) registerVFSRoutes(appMux *http.ServeMux) {
 			return
 		}
 
-		ct := resp.Header.Get("Content-Type")
+		// The machine chooses the content type, so only plain image types are served: anything
+		// else (text/html, image/svg+xml) would run as a page on the hub's own origin.
+		ct, ok := thumbContentType(resp.Header.Get("Content-Type"))
+		if !ok {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 		if err != nil || len(body) == 0 {
 			w.WriteHeader(http.StatusNoContent)
@@ -244,6 +252,7 @@ func (h *hubApp) registerVFSRoutes(appMux *http.ServeMux) {
 		}
 
 		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(body)
@@ -735,4 +744,18 @@ func (h *hubApp) registerVFSRoutes(appMux *http.ServeMux) {
 		_, _ = io.Copy(w, resp.Body)
 	}))
 
+}
+
+// thumbContentType returns the content type to serve a machine's thumbnail with, and false for
+// anything that isn't a raster image a browser can only display.
+func thumbContentType(raw string) (string, bool) {
+	mt, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return "", false
+	}
+	switch mt {
+	case "image/webp", "image/jpeg", "image/png", "image/gif", "image/avif":
+		return mt, true
+	}
+	return "", false
 }

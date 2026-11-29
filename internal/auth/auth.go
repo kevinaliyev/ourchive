@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -164,6 +165,35 @@ func ValidateIdentity(email, username, mode string) (normEmail, normUsername str
 	return normEmail, normUsername, nil
 }
 
+// argonSlots bounds how many Argon2id hashes run at once. Each takes 64 MiB, so a burst of
+// sign-in or share-password attempts would otherwise be a cheap way to run the hub out of memory;
+// extra attempts wait their turn instead.
+var argonSlots = make(chan struct{}, 4)
+
+func argonKey(password, salt []byte, t, m uint32, p uint8, n uint32) []byte {
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
+	return argon2.IDKey(password, salt, t, m, p, n)
+}
+
+var (
+	dummyOnce sync.Once
+	dummy     string
+)
+
+// dummyHash is a hash of a random password, checked against when the account doesn't exist.
+func dummyHash() string {
+	dummyOnce.Do(func() {
+		b := make([]byte, 16)
+		_, _ = rand.Read(b)
+		dummy, _ = HashPassword(base64.RawStdEncoding.EncodeToString(b))
+	})
+	return dummy
+}
+
+// maxArgonMemoryKiB refuses stored hashes asking for more memory than the hub ever uses.
+const maxArgonMemoryKiB = 256 * 1024
+
 // HashPassword hashes a password using Argon2id with a random 16-byte salt.
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, 16)
@@ -176,7 +206,7 @@ func HashPassword(password string) (string, error) {
 		argonThreads uint8  = 4
 		argonKeyLen  uint32 = 32
 	)
-	hash := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	hash := argonKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version,
 		argonMemory,
@@ -206,7 +236,10 @@ func VerifyPassword(password, encoded string) bool {
 	if err != nil {
 		return false
 	}
-	actual := argon2.IDKey([]byte(password), salt, iterations, memory, threads, uint32(len(expected)))
+	if memory == 0 || memory > maxArgonMemoryKiB || iterations == 0 || iterations > 16 || threads == 0 || len(expected) == 0 {
+		return false
+	}
+	actual := argonKey([]byte(password), salt, iterations, memory, threads, uint32(len(expected)))
 	return subtle.ConstantTimeCompare(actual, expected) == 1
 }
 
@@ -350,6 +383,8 @@ func (s *Service) Authenticate(ctx context.Context, identifier, password string)
 		&invitedBy, &inviteKeyID, &canInvite, &u.InviteQuota, &u.CreatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
+		// Spend the same work as a real check, so timing doesn't reveal which emails exist.
+		VerifyPassword(password, dummyHash())
 		return nil, ErrInvalidCredentials
 	}
 	if err != nil {

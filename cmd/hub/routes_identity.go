@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -190,7 +191,14 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 	// an enrollment token. Its machine is linked to the device, so the tunnel refuses it once the
 	// device is revoked or dropped from the owner's device list.
 	if h.broker != nil {
-		h.broker.DeviceCheck = idSvc.DeviceActive
+		h.broker.DeviceCheck = func(ctx context.Context, deviceID string) error {
+			err := idSvc.DeviceActive(ctx, deviceID)
+			if errors.Is(err, hubidentity.ErrDeviceInactive) {
+				return tunnel.ErrDeviceRevoked
+			}
+			return err
+		}
+		idSvc.DevicesChanged = h.broker.RecheckDevices
 	}
 	appMux.HandleFunc("POST /api/agent/enroll-server", limited(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

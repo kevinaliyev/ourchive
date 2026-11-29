@@ -26,7 +26,9 @@ Ourchive supports three authentication methods that can be combined per account:
 ### 1. Invite-Only Accounts + Argon2id
 - Open public signup is disabled. New accounts require a valid single-use or multi-use **Invite Key** issued by an authorized member.
 - Every account records its inviter in a **lineage tree**, visible to Admins for community accountability.
-- Passwords are hashed with **Argon2id** and protected by per-IP rate limiting on auth, invite, and enrollment endpoints.
+- Passwords are hashed with **Argon2id** and protected by per-IP rate limiting on auth, invite, and enrollment endpoints. At most four password hashes run at once, so a flood of attempts queues instead of exhausting memory, and an unknown email costs the same work as a wrong password.
+- Client addresses come from `X-Forwarded-For` / `X-Real-IP` only when the request arrives from a trusted proxy (`OURCHIVE_TRUSTED_PROXIES`; loopback and private addresses by default), read from the right so a client can't pick its own address.
+- Share passwords allow 10 tries per share and address, then one every 6 seconds.
 
 ### 2. Passkeys (WebAuthn / FIDO2)
 - Implemented via `github.com/go-webauthn/webauthn` on the Hub and browser-native WebAuthn APIs (with `webauthn-polyfills`) in the Web UI.
@@ -60,6 +62,19 @@ Every sensitive action (auth events, invite creation/redemption, node enrollment
 
 ---
 
+## Cross-site requests
+
+A browser may change things through `/api` only from the hub's own pages. Writes a browser marks
+`Sec-Fetch-Site: cross-site` or `same-site` are refused, so a sibling subdomain (including the
+share host) can't use a member's session cookie. Thumbnails are served only as raster image types,
+under the same sandbox policy as files.
+
+## Devices
+
+Removing a device from its owner's device list, revoking it, revoking its account key, moving to a
+new identity or deleting the member closes the live tunnel of every machine linked to that device
+at once. Connected machines are also re-checked about once a minute.
+
 ## Transport
 
 Hubs are reached over https, and the agent tunnel over `wss://`. The desktop app and
@@ -77,8 +92,8 @@ hub. Each has its own safeguards:
   adds it to outbound requests and drops `Set-Cookie` from responses.
 - **No cross-origin use of the proxy.** The proxy strips the browser's `Origin`/`Sec-Fetch-*`
   headers, so the hub's own cross-site check can't see them. The app enforces it instead: requests
-  marked `Sec-Fetch-Site: cross-site` or `same-site` are refused, and proxied responses without a
-  CSP get `default-src 'none'; sandbox`. An HTML file previewed from a hub therefore can't call the
+  marked `Sec-Fetch-Site: cross-site` or `same-site` are refused, and every proxied response gets
+  `default-src 'none'; sandbox`, replacing any policy the hub sent. An HTML file previewed from a hub therefore can't call the
   hub as the user.
 - **Bridge mutations need a custom header** (`X-Ourchive-Client`), which another origin can't send
   without a CORS preflight that the bridge never grants. Only `http(s)` links can be opened
