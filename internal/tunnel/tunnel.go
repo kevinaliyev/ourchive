@@ -121,6 +121,29 @@ func hashToken(raw string) string {
 
 // CreateEnrollToken creates a single-use 15-minute enrollment token for a contributor.
 func (b *Broker) CreateEnrollToken(ctx context.Context, ownerID, displayName string) (string, time.Time, error) {
+	return b.createEnrollToken(ctx, ownerID, displayName, "")
+}
+
+// ErrNodeNotFound is returned when a machine to reconnect doesn't exist or isn't the caller's.
+var ErrNodeNotFound = errors.New("machine not found")
+
+// CreateReconnectToken creates an enrollment token that re-keys one of ownerID's existing nodes
+// instead of creating a new one, so the node keeps its ID, mounts, shares and settings. It
+// returns the node's current display name.
+func (b *Broker) CreateReconnectToken(ctx context.Context, ownerID, displayName, nodeID string) (string, time.Time, string, error) {
+	var current string
+	err := b.store.DB.QueryRowContext(ctx, `SELECT display_name FROM nodes WHERE id = ? AND owner_id = ?`, nodeID, ownerID).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", time.Time{}, "", ErrNodeNotFound
+	}
+	if err != nil {
+		return "", time.Time{}, "", err
+	}
+	tok, exp, err := b.createEnrollToken(ctx, ownerID, displayName, nodeID)
+	return tok, exp, current, err
+}
+
+func (b *Broker) createEnrollToken(ctx context.Context, ownerID, displayName, replaceNodeID string) (string, time.Time, error) {
 	rawBytes := make([]byte, 24)
 	if _, err := rand.Read(rawBytes); err != nil {
 		return "", time.Time{}, err
@@ -129,9 +152,13 @@ func (b *Broker) CreateEnrollToken(ctx context.Context, ownerID, displayName str
 	now := time.Now().UTC()
 	expires := now.Add(15 * time.Minute)
 
+	var replace any
+	if replaceNodeID != "" {
+		replace = replaceNodeID
+	}
 	_, err := b.store.DB.ExecContext(ctx,
-		`INSERT INTO enrollment_tokens (token_hash, owner_id, display_name, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
-		hashToken(raw), ownerID, strings.TrimSpace(displayName), expires.Format(time.RFC3339), now.Format(time.RFC3339),
+		`INSERT INTO enrollment_tokens (token_hash, owner_id, display_name, replace_node_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		hashToken(raw), ownerID, strings.TrimSpace(displayName), replace, expires.Format(time.RFC3339), now.Format(time.RFC3339),
 	)
 	if err != nil {
 		return "", time.Time{}, err
@@ -151,11 +178,11 @@ func (b *Broker) EnrollNode(ctx context.Context, req protocol.EnrollRequest) (*p
 
 	th := hashToken(req.Token)
 	var ownerID, presetName, expiresRaw string
-	var usedAt sql.NullString
+	var usedAt, replaceNodeID sql.NullString
 	err = b.store.DB.QueryRowContext(ctx,
-		`SELECT owner_id, display_name, expires_at, used_at FROM enrollment_tokens WHERE token_hash = ?`,
+		`SELECT owner_id, display_name, expires_at, used_at, replace_node_id FROM enrollment_tokens WHERE token_hash = ?`,
 		th,
-	).Scan(&ownerID, &presetName, &expiresRaw, &usedAt)
+	).Scan(&ownerID, &presetName, &expiresRaw, &usedAt, &replaceNodeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("invalid enrollment token")
 	}
@@ -173,6 +200,9 @@ func (b *Broker) EnrollNode(ctx context.Context, req protocol.EnrollRequest) (*p
 	displayName := strings.TrimSpace(req.DisplayName)
 	if displayName == "" {
 		displayName = presetName
+	}
+	if replaceNodeID.Valid && replaceNodeID.String != "" {
+		return b.reconnectNode(ctx, th, ownerID, replaceNodeID.String, displayName, req)
 	}
 	if displayName == "" {
 		displayName = "unnamed-node"
@@ -204,6 +234,51 @@ func (b *Broker) EnrollNode(ctx context.Context, req protocol.EnrollRequest) (*p
 	return &protocol.EnrollResponse{
 		NodeID:      nodeID,
 		DisplayName: displayName,
+	}, nil
+}
+
+// reconnectNode re-keys an existing node for a reconnect token. Everything attached to the node
+// (mounts, shares, access rules, caps) stays; only its key and reported platform change. A tunnel
+// still open with the old key is closed.
+func (b *Broker) reconnectNode(ctx context.Context, tokenHash, ownerID, nodeID, displayName string, req protocol.EnrollRequest) (*protocol.EnrollResponse, error) {
+	capsJSON, _ := json.Marshal(req.Compute)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+
+	tx, err := b.store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var current string
+	err = tx.QueryRowContext(ctx, `SELECT display_name FROM nodes WHERE id = ? AND owner_id = ?`, nodeID, ownerID).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("the machine to reconnect no longer exists; connect it as a new machine")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if displayName == "" {
+		displayName = current
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ?`, nowStr, tokenHash); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE nodes SET display_name = ?, public_key = ?, os = ?, arch = ?, capabilities_json = ?, status = 'offline', last_seen_at = ?
+		WHERE id = ? AND owner_id = ?
+	`, displayName, req.PublicKey, req.OS, req.Arch, string(capsJSON), nowStr, nodeID, ownerID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	b.DisconnectNode(nodeID)
+	log.Printf("node reconnected with a new key: %s (%s)", displayName, nodeID)
+
+	return &protocol.EnrollResponse{
+		NodeID:      nodeID,
+		DisplayName: displayName,
+		Reconnected: true,
 	}, nil
 }
 

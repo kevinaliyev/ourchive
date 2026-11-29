@@ -26,7 +26,14 @@ func Describe(st clientcore.State) (label, tooltip string) {
 		case agentstatus.StateRetrying:
 			problems = append(problems, fmt.Sprintf("%s: reconnecting (%d/%d)", hostOf(h.HubURL), h.Failures, h.MaxRetries))
 		case agentstatus.StateFailed:
-			problems = append(problems, hostOf(h.HubURL)+": offline")
+			switch h.Rejected {
+			case agentstatus.RejectedUnknownNode:
+				problems = append(problems, hostOf(h.HubURL)+": doesn't know this computer any more")
+			case agentstatus.RejectedKeyMismatch:
+				problems = append(problems, hostOf(h.HubURL)+": has a different key for this computer")
+			default:
+				problems = append(problems, hostOf(h.HubURL)+": offline")
+			}
 		case agentstatus.StateConnecting:
 			problems = append(problems, hostOf(h.HubURL)+": connecting")
 		}

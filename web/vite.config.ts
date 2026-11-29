@@ -29,6 +29,9 @@ export default defineConfig(({ mode }) => ({
       "/api": {
         target: "http://localhost:8080",
         changeOrigin: true,
+        // The app's agent opens its tunnel (/api/agent/tunnel) through this address when it
+        // was connected to http://localhost:5173. Without ws, Vite drops the upgrade.
+        ws: true,
       },
     },
   },

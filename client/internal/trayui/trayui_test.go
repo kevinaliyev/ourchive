@@ -35,9 +35,11 @@ func TestDescribe(t *testing.T) {
 	st := clientcore.State{Platform: clientcore.PlatformInfo{Contributor: true}, Agent: []agentstatus.HubStatus{
 		{HubURL: "https://a.example", State: agentstatus.StateConnected},
 		{HubURL: "https://b.example", State: agentstatus.StateRetrying, Failures: 2, MaxRetries: 5},
+		{HubURL: "https://c.example", State: agentstatus.StateFailed, Rejected: agentstatus.RejectedUnknownNode},
 	}}
 	label, tip := Describe(st)
-	if label != "Contributing to 1 of 2 hubs" || !strings.Contains(tip, "b.example: reconnecting (2/5)") {
+	if label != "Contributing to 1 of 3 hubs" || !strings.Contains(tip, "b.example: reconnecting (2/5)") ||
+		!strings.Contains(tip, "c.example: doesn't know this computer any more") {
 		t.Fatalf("unexpected describe output %q / %q", label, tip)
 	}
 	if label, _ := Describe(clientcore.State{}); label != "Not contributing on this computer" {

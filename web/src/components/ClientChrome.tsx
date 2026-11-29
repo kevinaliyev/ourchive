@@ -8,7 +8,7 @@
  */
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Globe, KeyRound, Link2, Monitor, Plus, RefreshCw, X } from "lucide-react";
-import { api } from "../api";
+import { api, NodeView } from "../api";
 import {
   AgentHubStatus,
   ClientHub,
@@ -19,6 +19,7 @@ import {
 } from "../platform";
 import { IdentityLayer, openIdentityPanel } from "./IdentityChrome";
 import { ModalDialog } from "./ModalDialog";
+import { createEnrollTokenFor, findReconnectable, ReconnectChoice } from "./ReconnectChoice";
 import { StickyMessage } from "./StickyBannerStack";
 
 function errorText(err: unknown, fallback: string) {
@@ -460,20 +461,23 @@ function describeAgent(h: AgentHubStatus): string {
     case "retrying":
       return `Reconnecting (attempt ${h.failures} of ${h.max_retries || "∞"})`;
     case "failed":
-      return "Offline: gave up after repeated failures";
+      return h.rejected ? "Not connected" : "Offline: gave up after repeated failures";
     default:
       return "Starting…";
   }
 }
 
 /** Shown at the top of Contribution in the client: this machine's status for the active hub. */
-export function ThisComputerCard({ onEnrolled }: { onEnrolled: () => void }) {
+export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onEnrolled: () => void }) {
   const st = useClientState();
   const hub = activeClientHub();
   const [name, setName] = useState("");
   const [readOnly, setReadOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Shows the form while this computer already has a (refused) connection to the hub.
+  const [formOpen, setFormOpen] = useState(false);
+  const [reconnect, setReconnect] = useState(true);
   if (!st || !hub) return null;
 
   if (!st.platform.contributor) {
@@ -491,14 +495,29 @@ export function ThisComputerCard({ onEnrolled }: { onEnrolled: () => void }) {
   }
 
   const status = st.agent.find((a) => a.hub_url === hub.url);
+  const showForm = !status || formOpen;
+  const hostname = st.platform.hostname ?? "";
+  const match = showForm
+    ? findReconnectable(nodes, name.trim() || hostname, status?.rejected === "key_mismatch" ? status.node_id : undefined)
+    : null;
+  const replace = match && reconnect ? match : null;
+  const connecting = status?.state === "connecting";
+
+  function openForm() {
+    setName(status?.display_name ?? "");
+    setReconnect(true);
+    setError(null);
+    setFormOpen(true);
+  }
 
   async function contribute(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setBusy(true);
     try {
-      const tok = await api.createEnrollToken(name);
+      const tok = await createEnrollTokenFor(name, replace);
       await clientBridge.enrollActiveHub(tok.token, name, readOnly);
+      setFormOpen(false);
       onEnrolled();
     } catch (err) {
       setError(errorText(err, "Could not connect this computer"));
@@ -507,45 +526,73 @@ export function ThisComputerCard({ onEnrolled }: { onEnrolled: () => void }) {
     }
   }
 
+  const host = hub.url.replace(/^https?:\/\//, "");
   return (
     <section className="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <Monitor size={18} strokeWidth={1.5} />
         <strong>This computer</strong>
       </div>
-      {status ? (
+      {status && (
         <div className="agent-status-row">
-          <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <span className={`dot ${status.state === "connected" ? "" : status.state === "failed" ? "offline" : "paused"}`} />
-            <span>
-              {status.display_name ? `${status.display_name}: ` : ""}
-              {describeAgent(status)}
-              {status.last_error && status.state !== "connected" ? ` (${status.last_error})` : ""}
+          <span style={{ display: "flex", gap: 8, alignItems: "flex-start", minWidth: 0 }}>
+            <span
+              className={`dot ${status.state === "connected" ? "" : status.state === "failed" ? "offline" : "paused"}`}
+              style={{ marginTop: 7, flex: "none" }}
+            />
+            <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <span>
+                {status.display_name ? <strong>{status.display_name}</strong> : "This computer"}
+                {" · "}
+                {describeAgent(status)}
+              </span>
+              {status.last_error && status.state !== "connected" && (
+                <span className="field-hint" style={{ overflowWrap: "anywhere" }}>
+                  {status.last_error}
+                </span>
+              )}
             </span>
           </span>
-          {status.state !== "connected" && (
-            <button type="button" className="btn btn-sm" onClick={() => void clientBridge.retryAgent(status.hub_url)}>
-              <RefreshCw size={13} strokeWidth={1.6} />
-              <span>Retry now</span>
-            </button>
+          {status.state !== "connected" && !formOpen && (
+            <span style={{ display: "flex", gap: 8, flex: "none" }}>
+              {status.rejected && (
+                <button type="button" className="btn btn-sm btn-primary" onClick={openForm}>
+                  {status.rejected === "key_mismatch" ? "Reconnect this computer" : "Connect again"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={connecting}
+                onClick={() => void clientBridge.retryAgent(status.hub_url)}
+              >
+                <RefreshCw size={13} strokeWidth={1.6} />
+                <span>{connecting ? "Connecting…" : "Retry now"}</span>
+              </button>
+            </span>
           )}
         </div>
-      ) : (
+      )}
+      {showForm && (
         <form className="form-stack" onSubmit={(e) => void contribute(e)}>
           <p className="page-sub" style={{ margin: 0 }}>
-            Share folders from this computer with {hub.name}. The app keeps the connection running in the background,
-            even with this window closed.
+            {status
+              ? status.rejected === "key_mismatch"
+                ? `${host} has a different key for this computer. Reconnecting gives it this computer's key; the other install stops contributing.`
+                : `${host} no longer has this computer. Connect it again to keep contributing.`
+              : `Share folders from this computer with ${hub.name}. The app keeps the connection running in the background, even with this window closed.`}
           </p>
           <div className="field">
             <label htmlFor="this-computer-name">Machine name (optional)</label>
             <input
               id="this-computer-name"
               type="text"
-              placeholder="Defaults to this computer's name"
+              placeholder={hostname ? `Defaults to ${hostname}` : "Defaults to this computer's name"}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
+          {match && <ReconnectChoice idPrefix="this-computer" node={match} reconnect={reconnect} onChange={setReconnect} />}
           <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />
             <span>Read-only: never accept uploads, renames or deletes on this computer</span>
@@ -555,11 +602,16 @@ export function ThisComputerCard({ onEnrolled }: { onEnrolled: () => void }) {
               {error}
             </div>
           )}
-          <div>
+          <div style={{ display: "flex", gap: 8 }}>
             <button type="submit" className="btn btn-primary" disabled={busy}>
-              <Plus size={15} strokeWidth={1.6} />
-              <span>{busy ? "Connecting…" : "Contribute this computer"}</span>
+              {replace ? <RefreshCw size={15} strokeWidth={1.6} /> : <Plus size={15} strokeWidth={1.6} />}
+              <span>{busy ? "Connecting…" : replace ? `Reconnect ${replace.display_name}` : "Contribute this computer"}</span>
             </button>
+            {formOpen && (
+              <button type="button" className="btn" onClick={() => setFormOpen(false)}>
+                Cancel
+              </button>
+            )}
           </div>
         </form>
       )}
@@ -570,7 +622,7 @@ export function ThisComputerCard({ onEnrolled }: { onEnrolled: () => void }) {
 // ---- Banners ----
 
 /** Client-only banners, merged into App's sticky banner stack. */
-export function useClientStickyMessages(): StickyMessage[] {
+export function useClientStickyMessages(onGoToContribution?: () => void): StickyMessage[] {
   const st = useClientState();
   return useMemo(() => {
     if (!st) return [];
@@ -590,7 +642,18 @@ export function useClientStickyMessages(): StickyMessage[] {
         onAction: () => openIdentityPanel("identity"),
       });
     }
-    const failed = st.agent.filter((a) => a.state === "failed");
+    const refused = st.agent.filter((a) => a.state === "failed" && a.rejected);
+    if (refused.length > 0) {
+      out.push({
+        id: "client-agent-refused",
+        kind: "error",
+        title: "This computer isn't contributing",
+        body: `${refused.map((f) => f.hub_url.replace(/^https?:\/\//, "")).join(", ")} no longer accepts this computer. Connect it again from Contribution.`,
+        dismissible: true,
+        ...(onGoToContribution ? { actionLabel: "Contribution", onAction: onGoToContribution } : {}),
+      });
+    }
+    const failed = st.agent.filter((a) => a.state === "failed" && !a.rejected);
     if (failed.length > 0) {
       out.push({
         id: "client-agent-failed",
@@ -603,5 +666,5 @@ export function useClientStickyMessages(): StickyMessage[] {
       });
     }
     return out;
-  }, [st]);
+  }, [st, onGoToContribution]);
 }

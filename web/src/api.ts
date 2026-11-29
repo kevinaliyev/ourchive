@@ -201,6 +201,8 @@ export interface EnrollTokenResponse {
   download_base_url?: string;
   manifest_url?: string;
   binary_source?: "hub" | "official";
+  /** Set when the token reconnects an existing machine. Older hubs never send it. */
+  replaces?: { id: string; display_name: string } | null;
 }
 
 export interface FileEntry {
@@ -437,10 +439,13 @@ export const api = {
   },
 
   listNodes: () => request<{ nodes: NodeView[] }>("/api/nodes"),
-  createEnrollToken: (displayName: string) =>
+  /** `replaceNodeId` reconnects one of your machines with a new key instead of adding one. */
+  createEnrollToken: (displayName: string, replaceNodeId?: string) =>
     request<EnrollTokenResponse>("/api/nodes/enroll-token", {
       method: "POST",
-      body: JSON.stringify({ display_name: displayName }),
+      body: JSON.stringify(
+        replaceNodeId ? { display_name: displayName, replace_node_id: replaceNodeId } : { display_name: displayName },
+      ),
     }),
   updateNodeConfig: (
     nodeId: string,

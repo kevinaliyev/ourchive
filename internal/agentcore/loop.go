@@ -2,6 +2,7 @@ package agentcore
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 )
@@ -60,6 +61,11 @@ func runHubLoopWithConnect(
 		if connected {
 			consecutiveFailures = 0
 			backoff = initialBackoff
+		}
+		var rejected *RejectedError
+		if errors.As(err, &rejected) {
+			log.Printf("[%s] ERROR: %v; not retrying", hubURL, err)
+			return err
 		}
 		consecutiveFailures++
 		if maxRetries > 0 && consecutiveFailures >= maxRetries {

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -76,6 +77,8 @@ type PlatformInfo struct {
 	Contributor bool   `json:"contributor"`
 	// ContributorNote explains why contributing is unavailable, when it is.
 	ContributorNote string `json:"contributor_note,omitempty"`
+	// Hostname is the name enrollment uses when the user leaves the machine name empty.
+	Hostname string `json:"hostname,omitempty"`
 }
 
 // Options configures New.
@@ -402,6 +405,7 @@ func (c *Core) Snapshot() State {
 			Mobile:          c.opts.Mobile,
 			Contributor:     c.opts.Agent != nil && c.opts.Enroll != nil,
 			ContributorNote: c.opts.ContributorNote,
+			Hostname:        hostname(),
 		},
 		ActiveHubID: active.ID,
 		Agent:       []agentstatus.HubStatus{},
@@ -481,4 +485,10 @@ func (c *Core) changed() {
 		default:
 		}
 	}
+}
+
+// hostname is os.Hostname, or "" when it can't be read.
+func hostname() string {
+	h, _ := os.Hostname()
+	return h
 }

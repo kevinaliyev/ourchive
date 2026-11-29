@@ -41,7 +41,8 @@ export function App() {
   const [devConsoleOpen, setDevConsoleOpen] = useState(false);
   // Web build: the desktop app asked this hub to sign it in (see ClientAuthorizePrompt).
   const [clientAuth, setClientAuth] = useState(capturePendingClientAuth);
-  const clientMessages = useClientStickyMessages();
+  const goToContribution = useCallback(() => setTab("contribution"), []);
+  const clientMessages = useClientStickyMessages(goToContribution);
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem("ourchive-dismissed-announcements");

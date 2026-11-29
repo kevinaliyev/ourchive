@@ -25,6 +25,14 @@ const (
 	StateFailed State = "failed"
 )
 
+// Values of HubStatus.Rejected.
+const (
+	// RejectedUnknownNode: the hub has no such node (it was removed, or the hub was reset).
+	RejectedUnknownNode = "unknown_node"
+	// RejectedKeyMismatch: the hub holds a different key for the node (reconnected elsewhere).
+	RejectedKeyMismatch = "key_mismatch"
+)
+
 // HubStatus is a point-in-time view of one hub connection.
 type HubStatus struct {
 	HubURL         string     `json:"hub_url"`
@@ -36,7 +44,10 @@ type HubStatus struct {
 	LastError      string     `json:"last_error,omitempty"`
 	NextRetryAt    *time.Time `json:"next_retry_at,omitempty"`
 	ConnectedSince *time.Time `json:"connected_since,omitempty"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	// Rejected is set when the hub refused this machine for good ("unknown_node" or
+	// "key_mismatch"); the hub then waits in StateFailed without retrying.
+	Rejected  string    `json:"rejected,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Summary is the aggregate state used for a single tray icon or exit decision.

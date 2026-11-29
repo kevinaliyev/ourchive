@@ -31,6 +31,8 @@ export interface AgentHubStatus {
   last_error?: string;
   next_retry_at?: string;
   connected_since?: string;
+  /** Set when the hub refused this computer for good; it then waits without retrying. */
+  rejected?: "unknown_node" | "key_mismatch";
 }
 
 export interface ClientHubInfo {
@@ -117,7 +119,7 @@ export interface ClientState {
   version: number;
   client_version: string;
   api_version: number;
-  platform: { os: string; mobile: boolean; contributor: boolean; contributor_note?: string };
+  platform: { os: string; mobile: boolean; contributor: boolean; contributor_note?: string; hostname?: string };
   hubs: ClientHub[];
   active_hub_id?: string;
   agent: AgentHubStatus[];

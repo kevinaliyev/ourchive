@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -20,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 
+	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/compute"
 	"github.com/ourchive/ourchive/internal/tunnel"
 	"github.com/ourchive/ourchive/internal/vfs"
@@ -40,11 +42,9 @@ func connectAndServe(
 		return err
 	}
 
-	dialCtx, cancelDial := context.WithTimeout(ctx, 15*time.Second)
-	ws, _, err := websocket.Dial(dialCtx, wsURL, nil)
-	cancelDial()
+	ws, err := dialTunnel(ctx, cfg.HubURL, wsURL)
 	if err != nil {
-		return fmt.Errorf("dial hub: %w", err)
+		return err
 	}
 
 	connCtx, cancelConn := context.WithCancel(ctx)
@@ -278,4 +278,70 @@ func buildTunnelURL(hubURL, nodeID string, priv ed25519.PrivateKey) (string, err
 	q.Set("sig", tunnel.SignHandshake(nodeID, ts, priv))
 	u.RawQuery = q.Encode()
 	return u.String(), nil
+}
+
+// dialTimeout bounds one tunnel handshake. A variable so tests can shorten it.
+var dialTimeout = 15 * time.Second
+
+// RejectedError is a handshake the hub refused in a way that retrying with the same key can't
+// fix; Reason is agentstatus.RejectedUnknownNode or RejectedKeyMismatch. The Runner stops
+// retrying that hub until the machine is connected again or Retry is used.
+type RejectedError struct {
+	Reason string
+	msg    string
+}
+
+func (e *RejectedError) Error() string { return e.msg }
+
+// dialTunnel opens the tunnel WebSocket. Its errors name the hub's host but never the signed
+// URL, so they can be shown to the user and logged as they are.
+func dialTunnel(ctx context.Context, hubURL, wsURL string) (*websocket.Conn, error) {
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	ws, resp, err := websocket.Dial(dialCtx, wsURL, nil)
+	if err == nil {
+		return ws, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, describeDialError(hubURL, resp, err)
+}
+
+func describeDialError(hubURL string, resp *http.Response, err error) error {
+	host := hubURL
+	if u, perr := url.Parse(hubURL); perr == nil && u.Host != "" {
+		host = u.Host
+	}
+	if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+		body := ""
+		if resp.Body != nil {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			body = strings.TrimSpace(string(b))
+			body, _, _ = strings.Cut(body, "\n")
+			body = strings.TrimSpace(body)
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			switch body {
+			case "unknown node":
+				return &RejectedError{Reason: agentstatus.RejectedUnknownNode,
+					msg: host + " doesn't know this machine any more. It was removed, or the hub was reset."}
+			case "invalid signature":
+				return &RejectedError{Reason: agentstatus.RejectedKeyMismatch,
+					msg: host + " has a different key for this machine. It was probably reconnected from another install."}
+			}
+		}
+		if body == "" || len(body) > 200 || strings.HasPrefix(body, "<") {
+			return fmt.Errorf("%s refused the connection (HTTP %d)", host, resp.StatusCode)
+		}
+		return fmt.Errorf("%s refused the connection (HTTP %d: %s)", host, resp.StatusCode, body)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("can't reach %s: no answer within %s", host, dialTimeout)
+	}
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		return fmt.Errorf("can't reach %s: %w", host, uerr.Err)
+	}
+	return fmt.Errorf("can't reach %s: %w", host, err)
 }

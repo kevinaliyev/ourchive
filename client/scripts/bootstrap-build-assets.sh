@@ -24,4 +24,7 @@ wails3 generate build-assets \
 
 cp build/config.ourchive.yml build/config.yml
 wails3 update build-assets -dir build -config build/config.yml -silent
+# The generated assets carry the Wails logo. Draw the Ourchive icons over them, and check that
+# generate:icons in build/Taskfile.yml still leaves windows/icon.ico alone (see scripts/appicon).
+go run ./scripts/appicon
 echo "Build assets generated in client/build (ourchive:// registered). Review and commit them."

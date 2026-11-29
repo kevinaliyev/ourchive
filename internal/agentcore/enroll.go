@@ -44,6 +44,8 @@ type EnrollResult struct {
 	HubURL      string
 	NodeID      string
 	DisplayName string
+	// Reconnected is true when the token re-keyed an existing node, which keeps its folders.
+	Reconnected bool
 }
 
 // ErrEnrollRejected wraps a non-201 response from the hub.
@@ -136,5 +138,6 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*EnrollResult, error) {
 		HubURL:      hubURL,
 		NodeID:      cfg.NodeID,
 		DisplayName: cfg.DisplayName,
+		Reconnected: enrollRes.Reconnected,
 	}, nil
 }

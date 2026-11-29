@@ -12,6 +12,7 @@ import (
 
 	"github.com/ourchive/ourchive/internal/audit"
 	"github.com/ourchive/ourchive/internal/auth"
+	"github.com/ourchive/ourchive/internal/tunnel"
 	"github.com/ourchive/ourchive/pkg/protocol"
 )
 
@@ -214,9 +215,28 @@ func (h *hubApp) registerNodeRoutes(appMux *http.ServeMux) {
 		u := auth.UserFromContext(r.Context())
 		var req struct {
 			DisplayName string `json:"display_name"`
+			// ReplaceNodeID reconnects one of the caller's own machines with a new key instead
+			// of adding a new one; the node keeps its ID, folders and settings.
+			ReplaceNodeID string `json:"replace_node_id"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		tok, exp, err := broker.CreateEnrollToken(r.Context(), u.ID, req.DisplayName)
+		var (
+			tok      string
+			exp      time.Time
+			err      error
+			replaces map[string]string
+		)
+		if id := strings.TrimSpace(req.ReplaceNodeID); id != "" {
+			var current string
+			tok, exp, current, err = broker.CreateReconnectToken(r.Context(), u.ID, req.DisplayName, id)
+			if errors.Is(err, tunnel.ErrNodeNotFound) {
+				writeError(w, http.StatusNotFound, "you have no machine with that ID to reconnect")
+				return
+			}
+			replaces = map[string]string{"id": id, "display_name": current}
+		} else {
+			tok, exp, err = broker.CreateEnrollToken(r.Context(), u.ID, req.DisplayName)
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to create enrollment token")
 			return
@@ -254,6 +274,7 @@ func (h *hubApp) registerNodeRoutes(appMux *http.ServeMux) {
 			"download_base_url": downloadBase,
 			"manifest_url":      manifestURL,
 			"binary_source":     binarySource,
+			"replaces":          replaces,
 		})
 	}))
 

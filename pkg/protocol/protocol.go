@@ -100,6 +100,8 @@ type EnrollRequest struct {
 type EnrollResponse struct {
 	NodeID      string `json:"node_id"`
 	DisplayName string `json:"display_name"`
+	// Reconnected is true when the token re-keyed an existing node instead of creating one.
+	Reconnected bool `json:"reconnected,omitempty"`
 }
 
 // FileEntry represents a file or directory inside a shared mount.

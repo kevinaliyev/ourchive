@@ -250,7 +250,11 @@ func runEnroll(args []string) {
 		log.Fatalf("%v", err)
 	}
 
-	fmt.Printf("Enrolled machine %q (node_id: %s)\n", res.DisplayName, res.NodeID)
+	if res.Reconnected {
+		fmt.Printf("Reconnected machine %q (node_id: %s); its shared folders and settings are kept\n", res.DisplayName, res.NodeID)
+	} else {
+		fmt.Printf("Enrolled machine %q (node_id: %s)\n", res.DisplayName, res.NodeID)
+	}
 	fmt.Printf("Config saved to %s\n", res.ConfigPath)
 	fmt.Printf("Start the headless agent (connects to all enrolled hubs) with:\n  ourchive-agent run\n")
 }
@@ -332,6 +336,11 @@ func runDaemon(args []string) {
 				continue
 			}
 			log.Printf("ERROR: all enrolled hubs stopped after reaching max retries (%d)", *maxRetries)
+			for _, h := range snap {
+				if h.Rejected != "" {
+					log.Printf("ERROR: %s; enroll this machine again with a token from the hub's Contribution page", h.LastError)
+				}
+			}
 			if isInteractiveTerminal(os.Stdin) {
 				if promptAfterFailure(logPath, os.Stdin, os.Stdout) {
 					runner.RetryAll()

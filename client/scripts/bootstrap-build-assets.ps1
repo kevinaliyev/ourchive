@@ -37,4 +37,8 @@ Copy-Item build/config.ourchive.yml build/config.yml -Force
 Invoke-Wails update build-assets -dir build -config build/config.yml -silent
 
 if (-not (Test-Path build/Taskfile.yml)) { throw "build/Taskfile.yml was not generated" }
+# The generated assets carry the Wails logo. Draw the Ourchive icons over them, and check that
+# generate:icons in build/Taskfile.yml still leaves windows/icon.ico alone (see scripts/appicon).
+& go run ./scripts/appicon
+if ($LASTEXITCODE -ne 0) { throw "go run ./scripts/appicon failed (exit $LASTEXITCODE)" }
 Write-Host "Build assets generated in client/build (ourchive:// registered)."

@@ -170,6 +170,7 @@ func main() {
 
 		windows := &windowController{window: window}
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			setSmallWindowIcon(window)
 			windows.follow(core, shell, *background)
 		})
 	}

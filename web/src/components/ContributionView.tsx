@@ -9,6 +9,7 @@ import { enrollDeepLink, isClient } from "../platform";
 import { ThisComputerCard } from "./ClientChrome";
 import { GetApp } from "./GetApp";
 import { ModalDialog } from "./ModalDialog";
+import { createEnrollTokenFor, findReconnectable, ReconnectChoice } from "./ReconnectChoice";
 
 function vendorClass(name?: string): "hw-amd" | "hw-intel" | "hw-nvidia" | "hw-unknown" {
   const s = (name ?? "").toLowerCase();
@@ -28,6 +29,9 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   const [machineName, setMachineName] = useState("");
   const [enrollResult, setEnrollResult] = useState<EnrollTokenResponse | null>(null);
   const [enrollBusy, setEnrollBusy] = useState(false);
+  const [enrollReconnect, setEnrollReconnect] = useState(true);
+  const enrollMatch = enrollResult ? null : findReconnectable(nodes, machineName);
+  const enrollReplace = enrollMatch && enrollReconnect ? enrollMatch : null;
   const [installTab, setInstallTab] = useState<"windows" | "unix" | "source">(() =>
     typeof navigator !== "undefined" && /windows/i.test(navigator.userAgent) ? "windows" : "unix"
   );
@@ -188,7 +192,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
     setError(null);
     setEnrollBusy(true);
     try {
-      const res = await api.createEnrollToken(machineName);
+      const res = await createEnrollTokenFor(machineName, enrollReplace);
       setEnrollResult(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate enrollment token");
@@ -263,7 +267,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
 
   return (
     <div className="section-stack">
-      {isClient && <ThisComputerCard onEnrolled={() => void onRefresh()} />}
+      {isClient && <ThisComputerCard nodes={nodes} onEnrolled={() => void onRefresh()} />}
       {!isClient && <GetApp />}
 
       <div className="toolbar-row">
@@ -281,6 +285,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
           onClick={() => {
             setEnrollResult(null);
             setMachineName("");
+            setEnrollReconnect(true);
             setEnrollOpen(true);
           }}
         >
@@ -830,12 +835,20 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                 placeholder="e.g. songbird"
               />
             </div>
+            {enrollMatch && (
+              <ReconnectChoice
+                idPrefix="enroll"
+                node={enrollMatch}
+                reconnect={enrollReconnect}
+                onChange={setEnrollReconnect}
+              />
+            )}
             <div className="modal-actions">
               <button type="button" className="btn" onClick={() => setEnrollOpen(false)}>
                 Cancel
               </button>
               <button type="submit" className="btn btn-primary" disabled={enrollBusy}>
-                {enrollBusy ? "Generating…" : "Generate enrollment command"}
+                {enrollBusy ? "Generating…" : enrollReplace ? "Generate reconnect command" : "Generate enrollment command"}
               </button>
             </div>
           </form>
@@ -845,6 +858,12 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
               Paste this command into your terminal to install, enroll, and start the background agent. Token expires
               in 15 minutes.
             </p>
+            {enrollResult.replaces && (
+              <p className="page-sub" style={{ marginTop: 0 }}>
+                This reconnects <strong>{enrollResult.replaces.display_name}</strong> with a new key. Its shared items,
+                access rules and settings stay; a copy of the agent still using the old key stops connecting.
+              </p>
+            )}
 
             {!isClient && (
               <div className="user-flyout-meta" style={{ display: "block" }}>

@@ -216,6 +216,7 @@ func (r *Runner) wakeWorker(w *worker) {
 		if h.State == agentstatus.StateFailed {
 			h.State = agentstatus.StateConnecting
 			h.NextRetryAt = nil
+			h.Rejected = ""
 		}
 	})
 	select {
@@ -289,6 +290,7 @@ func (r *Runner) runWorker(ctx context.Context, w *worker) {
 				h.State = agentstatus.StateConnecting
 				h.Failures = failures
 				h.NextRetryAt = nil
+				h.Rejected = ""
 			})
 		},
 		onConnected: func() {
@@ -320,9 +322,16 @@ func (r *Runner) runWorker(ctx context.Context, w *worker) {
 		if ctx.Err() != nil {
 			return
 		}
+		var rejected *RejectedError
+		isRejected := errors.As(err, &rejected)
 		r.board.Update(w.hubURL, func(h *agentstatus.HubStatus) {
 			h.State = agentstatus.StateFailed
-			h.Failures = r.opts.MaxRetries
+			if isRejected {
+				h.Failures++
+				h.Rejected = rejected.Reason
+			} else {
+				h.Failures = r.opts.MaxRetries
+			}
 			h.LastError = errString(err)
 			h.NextRetryAt = nil
 			h.ConnectedSince = nil
