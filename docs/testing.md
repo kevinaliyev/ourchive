@@ -34,7 +34,8 @@ Use `go test . ./internal/...` there instead.
 | Sign-in hardening | `internal/auth/sessions_test.go`, `cmd/hub/hardening_test.go`, `cmd/hub/link_hardening_e2e_test.go`, `internal/tunnel/handshake2_test.go`, `internal/agentcore/handshake_test.go` | Session tokens stored hashed and old ones re-stored; setup refused without the code; an hour-old session can't link the app, a fresh one can; members see and unlink their identity, which stops key sign-in and keeps the password session; handshake 2 accepted, refused when replayed or signed for another hub, distinct per attempt, and used only when the hub offers it |
 | Hardening | `internal/audit`, `cmd/hub/hardening_test.go`, `internal/tunnel/device_revoke_test.go` | Client addresses only from a trusted proxy, read from the right; same-site and cross-site API writes refused; thumbnails only as image types; a revoked device's live tunnel closed at once and its reconnect refused, a failing check only temporary (503) |
 | App backend | `internal/clientcore` | Hub proxy (a hub's own security policy is replaced by the sandbox), sessions, the bridge's header check, deep links, `ourchive://open?hub=` switching to or suggesting a hub |
-| Local service socket | `internal/ipc`, `internal/hostservice` | Calls, errors, pushed events, refusing a second service, replacing a stale socket, status/retry/subscribe over the socket |
+| Local service socket | `internal/ipc`, `internal/hostservice` | Calls, errors, pushed events, refusing a second service, replacing a stale socket, status/retry/subscribe over the socket; `add-hub` refusing configs outside the hubs folder; `shutdown` |
+| Background service (phase 4) | `client/remote_agent_test.go`, `client/spawn_real_test.go` | The window follows the service's status live, forwards add-hub and retry, and reconnects (starting it again) after it goes away. With `OURCHIVE_TEST_APP_EXE` set to a built app: the window's spawn path starts a real detached `--service` in a throwaway profile, connects, and stops it |
 | Host health | `internal/hosthealth`, `internal/agentcore/health_test.go`, `internal/tunnel/health_test.go` | Every status (ok, unavailable, missing, replaced, changed), markers, the grace rule, the event log, reading a real volume ID. The agent marks a healthy folder once (never when read-only) and reports the status in its manifest; the hub stores it, keeps "since" across repeats and ignores unknown values |
 | Usage | `internal/usage`, `internal/agentcore/usage_test.go`, `cmd/hub/usage_routes_test.go` | Per-hub, per-day totals with save and reload; splitting a device cap; "my hosts" lists only your own machines. The agent counts each byte once per manifest, per hub, and the saved file reloads |
 | Agent engine | `internal/agentcore` | Enrollment, the tunnel, reconnecting after the hub drops it, parking after max retries, the instance lock on Windows |
@@ -96,6 +97,13 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 
 1. On a second Windows user account, restore from the 24 words, then add the hub in the app. You're signed in without a password.
 2. Your devices, on both installs, lists both app installs and any paired server; the server stays connected.
+
+### Background service (phase 4)
+
+1. **It starts with the window.** Quit any running Ourchive, rebuild, and start the app. Task Manager shows two `ourchive.exe` processes; `ourchive-agent status` answers `ourchive-service <version>`.
+2. **A crash doesn't stop sharing.** End the window's process in Task Manager (the one with the window). Contribution on another computer still browses this computer's folders. Start the app again: it reconnects without a second service.
+3. **Quit stops both.** Tray → Quit Ourchive. Both processes exit within a few seconds.
+4. **Upgrade.** With the service running, start a newer build. The log says it's restarting the service, and `ourchive-agent status` shows the new version.
 
 ### Folder approval
 

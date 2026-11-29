@@ -8,6 +8,7 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/ourchive/ourchive/internal/agentcore"
 	"github.com/ourchive/ourchive/internal/clientcore"
@@ -26,6 +27,8 @@ type contributor struct {
 	approveFolder func(hubURL, path string) error
 	note          string
 
+	// remote is set when the background service runs sharing (design §10): the usual case.
+	remote   *remoteAgent
 	runner   *agentcore.Runner
 	lock     *agentcore.InstanceLock
 	cancel   context.CancelFunc
@@ -33,26 +36,30 @@ type contributor struct {
 	stopOnce sync.Once
 }
 
-// startContributor takes the per-user agent lock and loads enrolled hubs. If the headless CLI
-// agent already runs on this machine, the app still works as a client but leaves contributing to
-// that process, and says so in the UI.
+// startContributor connects to the background service that runs sharing, starting it if needed,
+// so closing or crashing the window doesn't stop hosting. `ourchive-agent run`, when it holds the
+// agent lock, answers on the same socket and is used the same way. Only if no service can be
+// reached does the window run the engine itself, as before.
 func startContributor() *contributor {
-	lock, err := agentcore.AcquireInstanceLock("Ourchive desktop app")
-	if err != nil {
-		note := "Contributing is unavailable: " + err.Error()
-		if errors.Is(err, agentcore.ErrAlreadyRunning) {
-			note = "This computer is already contributing through the ourchive-agent service. " +
-				"Run `ourchive-agent service uninstall`, stop it, and restart the app to manage contributing here."
-		}
-		log.Print(note)
-		return &contributor{note: note}
+	c := localContributorFuncs()
+	socket := ipc.DefaultSocketPath()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if client, hello, err := connectService(ctx, socket); err == nil {
+		log.Printf("sharing runs in the background service (%s %s)", hello.Service, hello.Version)
+		c.remote = newRemoteAgent(client, hello, socket)
+		c.agent = c.remote
+		return c
+	} else {
+		log.Printf("background service unavailable (%v); sharing runs in this window", err)
 	}
-	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
-	runner := agentcore.New(agentcore.Options{MaxRetries: 5})
+	return startInProcess(c)
+}
+
+// localContributorFuncs are the window-side pieces that work the same either way: they write
+// files the engine reads (a new hub config, approvals, the linked marker).
+func localContributorFuncs() *contributor {
 	return &contributor{
-		agent:  runner,
-		runner: runner,
-		lock:   lock,
 		enroll: func(ctx context.Context, req clientcore.EnrollRequest) (string, error) {
 			res, err := agentcore.Enroll(ctx, agentcore.EnrollOptions{
 				HubURL:   req.HubURL,
@@ -78,9 +85,27 @@ func startContributor() *contributor {
 	}
 }
 
+// startInProcess is the fallback: this window takes the agent lock and runs the engine.
+func startInProcess(base *contributor) *contributor {
+	lock, err := agentcore.AcquireInstanceLock("Ourchive desktop app")
+	if err != nil {
+		note := "Contributing is unavailable: " + err.Error()
+		if errors.Is(err, agentcore.ErrAlreadyRunning) {
+			note = "This computer is already contributing through the ourchive-agent service. " +
+				"Run `ourchive-agent service uninstall`, stop it, and restart the app to manage contributing here."
+		}
+		log.Print(note)
+		return &contributor{note: note}
+	}
+	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
+	runner := agentcore.New(agentcore.Options{MaxRetries: 5})
+	base.agent, base.runner, base.lock = runner, runner, lock
+	return base
+}
+
 // run starts the agent in the background.
 func (c *contributor) run(ctx context.Context) {
-	if c.runner == nil {
+	if c.remote != nil || c.runner == nil {
 		return
 	}
 	ctx, c.cancel = context.WithCancel(ctx)
@@ -96,7 +121,7 @@ func (c *contributor) run(ctx context.Context) {
 		log.Printf("local service socket unavailable: %v", err)
 	} else {
 		srv := ipc.NewServer("ourchive-app", version)
-		hostservice.Register(srv, c.runner)
+		hostservice.Register(srv, c.runner, hostservice.Options{HubsDir: agentcore.HubsDir()})
 		go func() {
 			if err := srv.Serve(ctx, l); err != nil {
 				log.Printf("local service socket stopped: %v", err)
@@ -108,6 +133,11 @@ func (c *contributor) run(ctx context.Context) {
 // stop disconnects every hub and releases the agent lock.
 func (c *contributor) stop() {
 	c.stopOnce.Do(func() {
+		if c.remote != nil {
+			// Quitting the app stops sharing too; a crash skips this and the service carries on.
+			c.remote.close(true)
+			return
+		}
 		if c.cancel != nil {
 			c.cancel()
 			<-c.done
@@ -118,6 +148,10 @@ func (c *contributor) stop() {
 
 // retryAll is used by the tray.
 func (c *contributor) retryAll() {
+	if c.remote != nil {
+		c.remote.RetryAll()
+		return
+	}
 	if c.runner != nil {
 		c.runner.RetryAll()
 	}

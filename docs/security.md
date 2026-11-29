@@ -115,6 +115,14 @@ loopback IPs); `OURCHIVE_ALLOW_INSECURE_HUBS=1` lifts that for testing. The hub 
 HTTP behind a TLS proxy (Caddy in the deployment guide), binds to `127.0.0.1` in the systemd unit,
 and sends `Strict-Transport-Security` on requests that arrived over https.
 
+## Local service socket
+
+The app's background service (and `ourchive-agent run`) serve a per-user socket. On Linux and
+macOS it is `0600` and connections from another user ID are refused; on Windows it sits in
+`%LOCALAPPDATA%`, which only the user (and administrators) can reach. No secrets cross it: the
+identity, its password and keys stay in the window. `add-hub` only accepts configs in the agent's
+own hubs folder.
+
 ## Desktop App
 
 The [desktop app](client.md) puts a local proxy and an `ourchive://` handler between the UI and the

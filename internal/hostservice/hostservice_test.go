@@ -17,6 +17,7 @@ type fakeEngine struct {
 	mu       sync.Mutex
 	retried  []string
 	retryAll int
+	added    []string
 }
 
 func (f *fakeEngine) Status() []agentstatus.HubStatus { return f.board.Snapshot() }
@@ -30,6 +31,12 @@ func (f *fakeEngine) Retry(u string) bool {
 	return u == "https://a.example"
 }
 func (f *fakeEngine) RetryAll() { f.mu.Lock(); f.retryAll++; f.mu.Unlock() }
+func (f *fakeEngine) AddHub(p string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.added = append(f.added, p)
+	return nil
+}
 
 func TestStatusRetryAndSubscribeOverIPC(t *testing.T) {
 	e := &fakeEngine{board: agentstatus.NewBoard()}
@@ -80,4 +87,47 @@ func TestStatusRetryAndSubscribeOverIPC(t *testing.T) {
 			t.Fatal("no status event after a change")
 		}
 	}
+}
+
+func TestAddHubAndShutdown(t *testing.T) {
+	e := &fakeEngine{board: agentstatus.NewBoard()}
+	hubs := t.TempDir()
+	stopped := make(chan struct{})
+	s := ipc.NewServer("test", "dev")
+	Register(s, e, Options{HubsDir: hubs, Shutdown: func() { close(stopped) }})
+	path := filepath.Join(t.TempDir(), "s.sock")
+	l, err := ipc.Listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() { _ = s.Serve(ctx, l) }()
+	c, err := ipc.Dial(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	good := filepath.Join(hubs, "hub.json")
+	for _, bad := range []string{filepath.Join(t.TempDir(), "x.json"), filepath.Join(hubs, "..", "x.json"), filepath.Join(hubs, "x.txt"), filepath.Join(hubs, "sub", "x.json"), hubs} {
+		if err := c.Call(ctx, "add-hub", map[string]string{"config_path": bad}, nil); err == nil {
+			t.Errorf("add-hub accepted %s", bad)
+		}
+	}
+	if err := c.Call(ctx, "add-hub", map[string]string{"config_path": good}, nil); err != nil {
+		t.Fatalf("add-hub: %v", err)
+	}
+	if len(e.added) != 1 || e.added[0] != good {
+		t.Fatalf("added %v", e.added)
+	}
+	if err := c.Call(ctx, "shutdown", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown didn't run")
+	}
+
 }

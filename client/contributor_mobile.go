@@ -27,3 +27,6 @@ func startContributor() *contributor {
 func (c *contributor) run(context.Context) {}
 func (c *contributor) stop()               {}
 func (c *contributor) retryAll()           {}
+
+// runServiceMode: phones and tablets don't contribute storage, so there is no background service.
+func runServiceMode() int { return 1 }

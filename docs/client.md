@@ -20,8 +20,12 @@ sit at.
 
 ## How it behaves
 
-- **The window closes to the tray.** The app and the agent keep running. **Quit Ourchive** in the
-  tray stops both.
+- **Sharing runs in a background service.** The window starts `ourchive --service` (the same
+  executable, no window) and drives it over the local service socket. If the window crashes or is
+  killed, the service keeps sharing, and the next window reconnects to it. If the service can't
+  start, the window runs sharing itself, as before.
+- **The window closes to the tray.** The window and the service keep running. **Quit Ourchive** in
+  the tray stops both.
 - **The tray shows contributor status.** The icon is grey when nothing is enrolled, green when every
   hub is connected, amber while reconnecting and red when a hub has given up. Hover it for details
   per hub.
@@ -29,15 +33,14 @@ sit at.
   The app sends one notification, and **Retry connections** in the tray, or **Retry** in the window,
   starts it again. The app sends another notification when it recovers.
 - **Start at login** in the tray registers the app to start hidden in the tray (`--background`).
-- **Logs** are written to `client.log` next to the agent's log (see [agent.md](agent.md#agent-logs--retry-behavior)).
+- **Logs** are written to `client.log` (the window) and `service.log` (the background service) next to the agent's log (see [agent.md](agent.md#agent-logs--retry-behavior)).
   Use **Show log file** in the tray to open the folder.
 
 ### Only one agent per computer
 
-The CLI agent and the app share a per-user lock (`~/.config/ourchive/agent.lock`). If
-`ourchive-agent` is already running as a service, the app still works for browsing but leaves
-contributing to that service and says so on the Contribution page. To move contributing into the
-app:
+The CLI agent and the app's service share a per-user lock (`~/.config/ourchive/agent.lock`). If
+`ourchive-agent run` already holds it, the window connects to that process's socket instead and
+manages contributing through it. To move contributing into the app's own service:
 
 ```bash
 ourchive-agent service uninstall   # remove the login item

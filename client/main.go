@@ -57,7 +57,12 @@ func fatalf(format string, args ...any) {
 
 func main() {
 	background := flag.Bool(strings.TrimPrefix(backgroundFlag, "--"), false, "start hidden in the system tray")
+	service := flag.Bool("service", false, "run the background service that shares this computer's folders (no window)")
 	flag.Parse()
+	if *service {
+		// The window starts this; it runs sharing so closing or crashing the window doesn't stop it.
+		os.Exit(runServiceMode())
+	}
 
 	logPath, closeLog, err := agentlog.Init(agentlog.Options{Name: "client.log"})
 	defer closeLog()

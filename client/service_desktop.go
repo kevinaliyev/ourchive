@@ -1,0 +1,79 @@
+//go:build !ios && !android
+
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/ourchive/ourchive/internal/agentcore"
+	"github.com/ourchive/ourchive/internal/agentlog"
+	"github.com/ourchive/ourchive/internal/hostservice"
+	"github.com/ourchive/ourchive/internal/ipc"
+	"github.com/ourchive/ourchive/internal/prefs"
+)
+
+// serviceName is what this app's background service calls itself in the socket's hello, so the
+// window can tell its own service (which it may stop or replace) from `ourchive-agent run`.
+const serviceName = "ourchive-service"
+
+// runServiceMode is `ourchive --service`: the background service (design §10). No window, no
+// webview: it holds the agent lock, runs every hub's connection, counts usage and serves the
+// local socket the window and `ourchive-agent status` use. It returns the process exit code.
+func runServiceMode() int {
+	logPath, closeLog, err := agentlog.Init(agentlog.Options{Name: "service.log"})
+	defer closeLog()
+	if err != nil {
+		log.Printf("warning: log file unavailable (%s): %v", logPath, err)
+	}
+	log.Printf("ourchive service %s starting", version)
+
+	lock, err := agentcore.AcquireInstanceLock("Ourchive background service")
+	if err != nil {
+		log.Printf("not starting: %v", err)
+		if errors.Is(err, agentcore.ErrAlreadyRunning) {
+			return 0
+		}
+		return 1
+	}
+	defer lock.Release()
+
+	l, err := ipc.Listen(ipc.DefaultSocketPath())
+	if err != nil {
+		log.Printf("not starting: service socket: %v", err)
+		return 1
+	}
+
+	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if ps, err := prefs.Open(prefs.DefaultPath(), log.Printf); err == nil {
+		go ps.Watch(ctx, 5*time.Second, func(prefs.Preferences) {})
+		agentcore.SetDeviceUploadCap(func() int { return ps.Get().UploadCap() })
+	}
+
+	runner := agentcore.New(agentcore.Options{MaxRetries: 5})
+	srv := ipc.NewServer(serviceName, version)
+	hostservice.Register(srv, runner, hostservice.Options{
+		HubsDir: agentcore.HubsDir(),
+		Shutdown: func() {
+			log.Print("shutdown requested over the service socket")
+			stop()
+		},
+	})
+	go func() {
+		if err := srv.Serve(ctx, l); err != nil {
+			log.Printf("service socket stopped: %v", err)
+		}
+	}()
+	_ = runner.Run(ctx)
+	log.Print("ourchive service stopped")
+	return 0
+}

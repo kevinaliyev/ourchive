@@ -381,7 +381,7 @@ func runDaemon(args []string) {
 		log.Printf("warning: local service socket unavailable (%v); `ourchive-agent status` won't reach this process", err)
 	} else {
 		srv := ipc.NewServer("ourchive-agent", updater.Version)
-		hostservice.Register(srv, runner)
+		hostservice.Register(srv, runner, hostservice.Options{HubsDir: agentcore.HubsDir()})
 		go func() {
 			if err := srv.Serve(ctx, l); err != nil {
 				log.Printf("local service socket stopped: %v", err)

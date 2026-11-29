@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"os"
 	"sync"
@@ -88,6 +89,11 @@ func (c *Conn) write(f frame) error {
 }
 
 func (s *Server) serveConn(parent context.Context, nc net.Conn) {
+	if err := checkPeer(nc); err != nil {
+		log.Printf("service socket: %v", err)
+		_ = nc.Close()
+		return
+	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	go func() {
