@@ -136,6 +136,71 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"version": roster.Version})
 	}))
 
+	// --- Server pairing ("Add a server", design §9) ---
+
+	// A headless server starts pairing with its device key for this hub; no account needed.
+	appMux.HandleFunc("POST /api/identity/pairing", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req hubidentity.PairingStart
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		code, expires, err := idSvc.StartPairing(r.Context(), req)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"code": code, "expires_at": expires.Format(time.RFC3339)})
+	}))
+
+	// The owner's app shows which server a code belongs to before approving it.
+	appMux.HandleFunc("GET /api/identity/pairing/{code}", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		p, err := idSvc.LookupPairing(r.Context(), r.PathValue("code"))
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	}))
+
+	appMux.HandleFunc("POST /api/identity/pairing/{code}/complete", authSvc.RequireAuth(limited(func(w http.ResponseWriter, r *http.Request) {
+		u := auth.UserFromContext(r.Context())
+		var req hubidentity.PairingComplete
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		if err := idSvc.CompletePairing(r.Context(), u.ID, r.PathValue("code"), req); err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		auditSvc.Log(r.Context(), audit.Entry{
+			Category:   audit.CategoryCore,
+			Action:     "identity.server_paired",
+			ActorID:    u.ID,
+			ActorLabel: u.Label(),
+			TargetType: "device",
+			IPAddress:  audit.ClientIP(r),
+		})
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})))
+
+	// The server collects its certificate, proving it holds the paired key. 202 while pending.
+	appMux.HandleFunc("POST /api/identity/pairing/{code}/collect", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req hubidentity.PairingCollect
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		cert, ready, err := idSvc.CollectPairing(r.Context(), r.PathValue("code"), req)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		if !ready {
+			writeJSON(w, http.StatusAccepted, map[string]bool{"pending": true})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cert": cert})
+	}))
+
 	appMux.HandleFunc("POST /api/identity/move", limited(func(w http.ResponseWriter, r *http.Request) {
 		var req hubidentity.MoveRequest
 		if !decodeIdentityBody(w, r, &req) {

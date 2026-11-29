@@ -522,6 +522,64 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
+	// "Devices → Add a server" (phase 5 scaffold; no UI yet): look a server's pairing code up on a
+	// hub this identity is on, then approve it with a server certificate and a new device list.
+	pairingHub := func(w http.ResponseWriter, r *http.Request) (Hub, string, string, bool) {
+		hub, ok := c.hubs.Get(r.PathValue("id"))
+		if !ok {
+			writeJSONError(w, http.StatusNotFound, ErrUnknownHub.Error())
+			return Hub{}, "", "", false
+		}
+		mem, ok := c.ident.MembershipByURL(hub.URL)
+		if !ok {
+			writeJSONError(w, http.StatusBadRequest, "your identity isn't on "+hub.Name)
+			return Hub{}, "", "", false
+		}
+		token, ok := c.hubs.Session(hub.ID)
+		if !ok {
+			writeJSONError(w, http.StatusBadRequest, "sign in to "+hub.Name+" first")
+			return Hub{}, "", "", false
+		}
+		return hub, mem.HubID, token, true
+	}
+	mux.HandleFunc("POST /_client/hubs/{id}/pairing/lookup", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Code string `json:"code"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		_, hubID, token, ok := pairingHub(w, r)
+		if !ok {
+			return
+		}
+		p, err := c.ident.LookupServer(r.Context(), hubID, req.Code, token)
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	}))
+	mux.HandleFunc("POST /_client/hubs/{id}/pairing/approve", need(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Code string `json:"code"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		_, hubID, token, ok := pairingHub(w, r)
+		if !ok {
+			return
+		}
+		p, err := c.ident.PairServer(r.Context(), hubID, req.Code, token)
+		if err != nil {
+			writeJSONError(w, identityStatus(err), err.Error())
+			return
+		}
+		c.changed()
+		writeJSON(w, http.StatusOK, p)
+	}))
+
 	mux.HandleFunc("POST /_client/hubs/{id}/identity-sign-in", need(func(w http.ResponseWriter, r *http.Request) {
 		hub, ok := c.hubs.Get(r.PathValue("id"))
 		if !ok {

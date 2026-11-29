@@ -14,6 +14,9 @@ const (
 	ActionJoin   = "join"   // account key: hub_id, invite, email, display_name
 	ActionLink   = "link"   // account key: hub_id, user_id
 	ActionRelink = "relink" // account key: hub_id, relink code
+	// ActionPairCollect is signed by a server's device key to collect its certificate after
+	// pairing: hub_id, pairing code (normalized), unix seconds.
+	ActionPairCollect = "pair-collect"
 )
 
 // ActionMessage builds the exact bytes a key signs for one hub protocol
