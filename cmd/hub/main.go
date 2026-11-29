@@ -190,10 +190,7 @@ func main() {
 	shareHandler := shareSvc.ShareHandler()
 
 	rootHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Baseline security headers on all responses.
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		setBaselineHeaders(w, r)
 
 		host := strings.ToLower(strings.Split(r.Host, ":")[0])
 		if host == shareHost {
@@ -357,5 +354,17 @@ func copyThrottled(w io.Writer, r io.Reader, capBytesPerSec int64) {
 		if err != nil {
 			return
 		}
+	}
+}
+
+// setBaselineHeaders sets the security headers every response gets. HSTS is only sent on
+// requests that arrived over https (directly, or through a proxy such as Caddy that says so in
+// X-Forwarded-Proto), so local http development keeps working.
+func setBaselineHeaders(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 	}
 }

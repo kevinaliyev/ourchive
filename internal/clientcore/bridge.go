@@ -55,8 +55,7 @@ func (c *Core) bridgeMux() http.Handler {
 		if !info.Reachable && !req.Force {
 			msg := "could not verify " + norm + ": " + info.Error
 			if strings.HasPrefix(norm, "https://") && strings.Contains(info.Error, "server gave HTTP response to HTTPS client") {
-				msg = norm + " answers over plain http, not https. If that's expected (a hub on your own network), add it as http://" +
-					strings.TrimPrefix(norm, "https://") + "."
+				msg = norm + " answers over plain http, not https. Hubs must use https; only a hub on this computer may use plain http."
 			}
 			writeJSONError(w, http.StatusBadRequest, msg)
 			return

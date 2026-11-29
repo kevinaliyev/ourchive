@@ -80,7 +80,7 @@ sqlite3 data/ourchive.db ".backup 'data/ourchive-backup-$(date +%F).db'"
    go build -o /opt/ourchive/ourchive-hub ./cmd/hub
    ```
 
-2. Copy [deploy/ourchive-hub.service](../deploy/ourchive-hub.service) to `/etc/systemd/system/ourchive-hub.service`, adjust the `Environment=` domains, and enable it:
+2. Copy [deploy/ourchive-hub.service](../deploy/ourchive-hub.service) to `/etc/systemd/system/ourchive-hub.service`, adjust the `Environment=` domains, and enable it. The unit binds the hub to `127.0.0.1:8080`, so only Caddy on the same machine can reach it; keep it that way rather than opening port 8080:
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl enable --now ourchive-hub

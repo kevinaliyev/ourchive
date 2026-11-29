@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/compute"
+	"github.com/ourchive/ourchive/internal/hubaddr"
 	"github.com/ourchive/ourchive/pkg/protocol"
 )
 
@@ -237,6 +239,12 @@ func (r *Runner) loadWorker(path string) (*worker, error) {
 	cfg.HubURL = NormalizeHubURL(cfg.HubURL)
 	if cfg.HubURL == "" {
 		return nil, errors.New("missing hub_url")
+	}
+	if u, err := url.Parse(cfg.HubURL); err == nil {
+		if err := hubaddr.CheckTransport(u); err != nil {
+			// Older configs keep working, but say why they shouldn't.
+			log.Printf("WARNING: %s: %v; enroll this machine again with an https address", path, err)
+		}
 	}
 	if r.opts.ForceReadOnly {
 		cfg.ReadOnly = true

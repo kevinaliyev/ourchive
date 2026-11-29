@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/compute"
+	"github.com/ourchive/ourchive/internal/hubaddr"
 	"github.com/ourchive/ourchive/pkg/protocol"
 )
 
@@ -58,6 +60,15 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*EnrollResult, error) {
 	hubURL := NormalizeHubURL(opts.HubURL)
 	if hubURL == "" {
 		return nil, errors.New("hub URL is required")
+	}
+	parsed, err := url.Parse(hubURL)
+	if err != nil || parsed.Host == "" {
+		return nil, fmt.Errorf("invalid hub URL %q", hubURL)
+	}
+	// The token and every later tunnel byte travel over this address, so it must be https
+	// unless the hub runs on this computer.
+	if err := hubaddr.CheckTransport(parsed); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(opts.Token) == "" {
 		return nil, errors.New("enrollment token is required")

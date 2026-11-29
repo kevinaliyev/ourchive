@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ourchive/ourchive/internal/hubaddr"
 )
 
 // Hub is a hub the user has saved in the client.
@@ -81,7 +82,7 @@ func NormalizeHubURL(raw string) (string, error) {
 		// A bare address means https, except on this computer: a hub or Vite dev server on
 		// localhost speaks plain http, and loopback traffic never leaves the machine.
 		scheme := "https://"
-		if u, err := url.Parse("https://" + raw); err == nil && isLoopbackHost(u.Hostname()) {
+		if u, err := url.Parse("https://" + raw); err == nil && hubaddr.IsLoopbackHost(u.Hostname()) {
 			scheme = "http://"
 		}
 		raw = scheme + raw
@@ -91,23 +92,13 @@ func NormalizeHubURL(raw string) (string, error) {
 		return "", fmt.Errorf("invalid hub address: %w", err)
 	}
 	scheme := strings.ToLower(u.Scheme)
-	if scheme != "https" && scheme != "http" {
-		return "", errors.New("hub address must use https:// (or http:// for local testing)")
+	if err := hubaddr.CheckTransport(u); err != nil {
+		return "", err
 	}
 	if u.Host == "" || u.User != nil {
 		return "", errors.New("invalid hub address")
 	}
 	return scheme + "://" + strings.ToLower(u.Host), nil
-}
-
-// isLoopbackHost reports whether host is this computer: localhost, *.localhost or a loopback IP.
-func isLoopbackHost(host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // hubID derives a stable ID from a normalized hub URL.

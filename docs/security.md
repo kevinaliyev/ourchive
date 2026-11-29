@@ -60,6 +60,14 @@ Every sensitive action (auth events, invite creation/redemption, node enrollment
 
 ---
 
+## Transport
+
+Hubs are reached over https, and the agent tunnel over `wss://`. The desktop app and
+`ourchive-agent enroll` refuse plain `http://` except for a hub on the same computer (`localhost`,
+loopback IPs); `OURCHIVE_ALLOW_INSECURE_HUBS=1` lifts that for testing. The hub itself speaks plain
+HTTP behind a TLS proxy (Caddy in the deployment guide), binds to `127.0.0.1` in the systemd unit,
+and sends `Strict-Transport-Security` on requests that arrived over https.
+
 ## Desktop App
 
 The [desktop app](client.md) puts a local proxy and an `ourchive://` handler between the UI and the

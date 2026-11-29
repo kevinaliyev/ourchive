@@ -3,6 +3,7 @@ package agentcore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/auth"
 	"github.com/ourchive/ourchive/internal/db"
+	"github.com/ourchive/ourchive/internal/hubaddr"
 	"github.com/ourchive/ourchive/internal/tunnel"
 	"github.com/ourchive/ourchive/pkg/protocol"
 )
@@ -150,5 +152,13 @@ func TestDialErrorsNameTheHostNotTheSignedURL(t *testing.T) {
 	}
 	if _, ok := err.(*RejectedError); ok {
 		t.Fatal("an expired timestamp must not stop retries")
+	}
+}
+
+// TestEnrollRefusesPlainHTTPToOtherComputers checks the address rule before any network call.
+func TestEnrollRefusesPlainHTTPToOtherComputers(t *testing.T) {
+	_, err := Enroll(context.Background(), EnrollOptions{HubURL: "http://archive.example.com", Token: "oc_x", ConfigPath: filepath.Join(t.TempDir(), "x.json")})
+	if !errors.Is(err, hubaddr.ErrInsecure) {
+		t.Fatalf("Enroll over plain http to another computer: %v, want ErrInsecure", err)
 	}
 }

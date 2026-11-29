@@ -7,7 +7,8 @@ Wants=network-online.target
 Type=simple
 User=ourchive
 WorkingDirectory=/opt/ourchive
-Environment=OURCHIVE_ADDR=:8080
+# Only Caddy (on this machine) should reach the hub; it terminates https in front of it.
+Environment=OURCHIVE_ADDR=127.0.0.1:8080
 Environment=OURCHIVE_DB_PATH=/var/lib/ourchive/ourchive.db
 Environment=OURCHIVE_THUMB_DIR=/var/lib/ourchive/thumbs
 Environment=OURCHIVE_WEB_DIR=/opt/ourchive/web/dist

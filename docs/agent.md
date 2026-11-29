@@ -59,6 +59,8 @@ REPO="OWNER/REPO" HUB="https://archive.yourdomain.com" TOK="TOKEN" bash -c '
 - `--read-only`: Hard-blocks all remote uploads, folder creation, renames, and deletes at the Agent layer regardless of Hub settings.
 - `--allow-dir <path>`: Repeatable whitelist restricting which directories on disk can ever be mounted through the UI.
 
+`--hub` must be an `https://` address. Plain `http://` is accepted only for a hub on the same computer (`localhost`, loopback IPs), because the enrollment token and the whole tunnel travel over it. For testing against a development hub elsewhere on your network, set `OURCHIVE_ALLOW_INSECURE_HUBS=1`. Configs enrolled earlier with an insecure address still connect, with a warning in the log.
+
 ---
 
 ## Multi-Hub Configuration
