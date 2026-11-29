@@ -93,6 +93,8 @@ export interface ClientPreferences {
   identity_location: "device" | "offline";
   keep_unlocked: "ask" | "yes" | "no";
   missing_grace: string;
+  /** This device's upload cap in Mbps across hubs ("0" = none). */
+  upload_cap_mbps?: string;
 }
 
 export interface ClientIdentity {

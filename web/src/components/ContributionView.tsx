@@ -50,7 +50,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   // In the app: the hub address this computer's agent uses for a machine, when that machine is
   // this computer (so the app can approve its folders). Null on the website.
   const clientState = useClientState();
-  const grace = graceMs(clientState?.preferences?.missing_grace);
+  const grace = graceMs(clientState?.identity?.preferences?.missing_grace);
   const localHubUrl = (nodeId: string) => clientState?.agent?.find((a) => a.node_id === nodeId)?.hub_url;
   const openOtherMachine = () => {
     setEnrollResult(null);
