@@ -126,6 +126,8 @@ export interface ClientState {
   agent_summary: AgentSummary;
   sign_in?: { hub_id: string; pending: boolean; error?: string; at: string };
   pending_enrollment?: { hub_url: string; hub_saved: boolean; received_at: string };
+  /** A hub address from the website's "Open Ourchive app" button, waiting in Add hub. */
+  suggested_hub?: { url: string; received_at: string };
   downloads: ClientDownload[];
   /** Absent in builds without identities. */
   identity?: ClientIdentity;
@@ -204,6 +206,7 @@ const post = <T>(path: string, body?: unknown) =>
 export const clientBridge = {
   addHub: (url: string, name = "", force = false) => post<ClientHub>("/_client/hubs", { url, name, activate: true, force }),
   removeHub: (id: string) => bridge<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  dismissHubSuggestion: () => bridge<{ ok: boolean }>("/_client/hub-suggestion", { method: "DELETE" }),
   activateHub: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/activate`),
   signInWithBrowser: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/sign-in`),
   retryAgent: (hubURL = "") => post<{ ok: boolean }>("/_client/agent/retry", { hub_url: hubURL }),
@@ -389,8 +392,14 @@ export function clearPendingClientAuth(): void {
   } catch {}
 }
 
-/** Link that just brings the desktop app's window forward (it carries no data and changes nothing). */
-export const openAppLink = "ourchive://open";
+/**
+ * Link for the website's "Open Ourchive app" button. It carries this hub's address: the app switches
+ * to the hub if it has it, or pre-fills Add hub for the user to confirm. It never adds or signs in.
+ */
+export function openAppLink(): string {
+  const hub = hubOrigin();
+  return hub ? `ourchive://open?${new URLSearchParams({ hub }).toString()}` : "ourchive://open";
+}
 
 /** Link that opens the desktop app and asks it to contribute this machine to the hub. */
 export function enrollDeepLink(token: string, name?: string): string {

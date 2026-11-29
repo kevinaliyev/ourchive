@@ -98,7 +98,7 @@ interface GetAppProps {
 }
 
 export function GetApp({
-  href = openAppLink,
+  href = openAppLink(),
   openLabel = "Open Ourchive app",
   blurb = "The desktop app keeps this computer connected in the background and stays out of your way in the tray.",
   variant = "card",

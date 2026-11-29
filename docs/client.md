@@ -168,6 +168,12 @@ machine* dialog has the same control. **Open Ourchive app** hands an `ourchive:/
 browser, which opens the app if the OS has it registered. If the page is still in front a moment
 later, the app probably isn't installed, so **Download for \<your OS\>** is highlighted.
 
+The link is `ourchive://open?hub=<the page's address>`. If the app already has that hub, it switches to
+it. If not, it opens **Add hub** with the address filled in. It adds nothing until the user clicks
+**Add hub**, which checks the hub as usual. The suggestion expires after 10 minutes. The link never
+signs in or enrolls anything. An address the app can't parse is ignored, and the window still comes
+to the front.
+
 On Windows the app registers `ourchive://` for the current user (HKCU, no admin rights) each time it
 starts from a new location, so a built or unzipped copy works without the installer. The installer
 registers the same scheme; whichever copy started last handles the links. macOS and Linux get the

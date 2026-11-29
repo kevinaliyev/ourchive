@@ -127,8 +127,10 @@ func (c *Core) HandleDeepLink(raw string) error {
 		}
 		return c.queueJoin(q.Get("hub"), q.Get("invite"))
 	case "open":
-		// The website's "Open app" button. It only brings the window forward: it carries no
-		// parameters and never adds a hub, signs in or changes anything.
+		// The website's "Open Ourchive app" button: ourchive://open?hub=<the page's address>. It
+		// brings the window forward and switches to that hub if it's saved, or pre-fills Add hub
+		// for the user to confirm. It never adds a hub, signs in or enrolls anything.
+		c.openHub(q.Get("hub"))
 		c.shell.ShowWindow()
 		return nil
 	default:

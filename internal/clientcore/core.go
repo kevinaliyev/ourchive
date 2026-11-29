@@ -123,6 +123,7 @@ type Core struct {
 	signIns     map[string]pendingSignIn
 	signInState *SignInStatus
 	enrollment  *pendingEnrollment
+	suggestion  *hubSuggestion
 	downloads   []*Download
 
 	ident          *clientidentity.Manager
@@ -190,7 +191,9 @@ type State struct {
 	AgentSummary      agentstatus.Summary     `json:"agent_summary"`
 	SignIn            *SignInStatus           `json:"sign_in,omitempty"`
 	PendingEnrollment *PendingEnrollmentView  `json:"pending_enrollment,omitempty"`
-	Downloads         []Download              `json:"downloads"`
+	// SuggestedHub is an address from the website's "Open Ourchive app" button for Add hub.
+	SuggestedHub *SuggestedHubView `json:"suggested_hub,omitempty"`
+	Downloads    []Download        `json:"downloads"`
 	// Identity is nil when this build has identities turned off.
 	Identity    *IdentityView    `json:"identity,omitempty"`
 	PendingJoin *PendingJoinView `json:"pending_join,omitempty"`
@@ -448,6 +451,7 @@ func (c *Core) Snapshot() State {
 		_, saved := c.hubs.FindByURL(c.enrollment.HubURL)
 		st.PendingEnrollment = &PendingEnrollmentView{HubURL: c.enrollment.HubURL, HubSaved: saved, ReceivedAt: c.enrollment.ReceivedAt}
 	}
+	st.SuggestedHub = c.suggestionViewLocked(time.Now())
 	for _, d := range c.downloads {
 		st.Downloads = append(st.Downloads, *d)
 	}

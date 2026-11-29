@@ -803,3 +803,64 @@ func TestNormalizeHubURLDefaultsToHTTPOnlyOnThisComputer(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenLinkSwitchesToOrSuggestsTheHub(t *testing.T) {
+	h := newHarness(t, false)
+	first := newFakeHub(t, APIVersion)
+	second := newFakeHub(t, APIVersion)
+	a := h.addHub(t, first.URL)
+	b := h.addHub(t, second.URL)
+	if h.core.Snapshot().ActiveHubID != b.ID {
+		t.Fatal("the hub added last should be active")
+	}
+
+	// A saved hub becomes the active one, without a suggestion.
+	if err := h.core.HandleDeepLink("ourchive://open?hub=" + url.QueryEscape(first.URL)); err != nil {
+		t.Fatalf("HandleDeepLink: %v", err)
+	}
+	if st := h.core.Snapshot(); st.ActiveHubID != a.ID || st.SuggestedHub != nil {
+		t.Fatalf("saved hub: active %q suggestion %+v; want %q and none", st.ActiveHubID, st.SuggestedHub, a.ID)
+	}
+
+	// An unknown hub is only suggested; nothing is added.
+	if err := h.core.HandleDeepLink("ourchive://open?hub=https%3A%2F%2Fnew.example"); err != nil {
+		t.Fatalf("HandleDeepLink: %v", err)
+	}
+	st := h.core.Snapshot()
+	if len(st.Hubs) != 2 || st.ActiveHubID != a.ID || st.SuggestedHub == nil || st.SuggestedHub.URL != "https://new.example" {
+		t.Fatalf("unknown hub: %d hubs, active %q, suggestion %+v", len(st.Hubs), st.ActiveHubID, st.SuggestedHub)
+	}
+
+	// The bridge can dismiss it; a page without the bridge header can't.
+	if resp, _ := h.do(t, http.MethodDelete, "/_client/hub-suggestion", nil, nil); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("dismiss without the bridge header: HTTP %d", resp.StatusCode)
+	}
+	if resp, _ := h.do(t, http.MethodDelete, "/_client/hub-suggestion", nil, bridge); resp.StatusCode != http.StatusOK {
+		t.Fatalf("dismiss: HTTP %d", resp.StatusCode)
+	}
+	if h.core.Snapshot().SuggestedHub != nil {
+		t.Fatal("dismissed suggestion is still there")
+	}
+
+	// Adding the suggested hub clears the suggestion; a bad address suggests nothing.
+	third := newFakeHub(t, APIVersion)
+	if err := h.core.HandleDeepLink("ourchive://open?hub=" + url.QueryEscape(third.URL)); err != nil {
+		t.Fatalf("HandleDeepLink: %v", err)
+	}
+	h.addHub(t, third.URL)
+	if h.core.Snapshot().SuggestedHub != nil {
+		t.Fatal("adding the suggested hub should clear the suggestion")
+	}
+	if err := h.core.HandleDeepLink("ourchive://open?hub=javascript%3Aalert(1)"); err != nil {
+		t.Fatalf("HandleDeepLink: %v", err)
+	}
+	if h.core.Snapshot().SuggestedHub != nil {
+		t.Fatal("a bad address must not be suggested")
+	}
+	h.shell.mu.Lock()
+	shown := h.shell.shown
+	h.shell.mu.Unlock()
+	if shown != 4 {
+		t.Fatalf("window shown %d times, want once per link (4)", shown)
+	}
+}

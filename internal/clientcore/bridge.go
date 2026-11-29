@@ -73,8 +73,17 @@ func (c *Core) bridgeMux() http.Handler {
 		if req.Activate {
 			_ = c.hubs.SetActive(hub.ID)
 		}
+		c.clearSuggestion(norm)
 		c.changed()
 		writeJSON(w, http.StatusCreated, hub)
+	}))
+
+	// Dismisses the address the website's "Open Ourchive app" button suggested for Add hub.
+	mux.HandleFunc("DELETE /_client/hub-suggestion", c.mutating(func(w http.ResponseWriter, r *http.Request) {
+		if c.clearSuggestion("") {
+			c.changed()
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
 	mux.HandleFunc("DELETE /_client/hubs/{id}", c.mutating(func(w http.ResponseWriter, r *http.Request) {

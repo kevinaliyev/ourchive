@@ -65,6 +65,18 @@ export function HubSwitcher() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const suggested = st?.suggested_hub;
+  const suggestedKey = suggested ? `${suggested.url} ${suggested.received_at}` : "";
+
+  // The website's "Open Ourchive app" button suggested a hub this app doesn't have yet.
+  useEffect(() => {
+    if (suggestedKey) setAdding(true);
+  }, [suggestedKey]);
+
+  function closeAdding() {
+    setAdding(false);
+    if (suggested) void clientBridge.dismissHubSuggestion().catch(() => {});
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -198,21 +210,35 @@ export function HubSwitcher() {
         </div>
       )}
 
-      <ModalDialog open={adding} title="Add an Ourchive hub" onClose={() => setAdding(false)}>
+      <ModalDialog open={adding} title="Add an Ourchive hub" onClose={closeAdding}>
         <AddHubForm
+          suggestedUrl={suggested?.url}
           onDone={() => {
             setAdding(false);
             setOpen(false);
           }}
-          onCancel={() => setAdding(false)}
+          onCancel={closeAdding}
         />
       </ModalDialog>
     </div>
   );
 }
 
-function AddHubForm({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
-  const [url, setUrl] = useState("");
+function AddHubForm({
+  onDone,
+  onCancel,
+  suggestedUrl,
+}: {
+  onDone: () => void;
+  onCancel?: () => void;
+  /** From the website's "Open Ourchive app" button; filled in, never added without a click. */
+  suggestedUrl?: string;
+}) {
+  const [url, setUrl] = useState(suggestedUrl ?? "");
+  useEffect(() => {
+    if (suggestedUrl) setUrl(suggestedUrl);
+  }, [suggestedUrl]);
+  const fromWebsite = !!suggestedUrl && url === suggestedUrl;
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -238,7 +264,9 @@ function AddHubForm({ onDone, onCancel }: { onDone: () => void; onCancel?: () =>
       <div className="field">
         <label htmlFor="client-hub-url">Hub address</label>
         <span id="client-hub-url-hint" className="field-hint">
-          The address you use to open your group&apos;s Ourchive in a browser.
+          {fromWebsite
+            ? "Filled in from the website you opened the app from. Check that it's your group's hub before adding it."
+            : "The address you use to open your group's Ourchive in a browser."}
         </span>
         <input
           id="client-hub-url"
@@ -311,7 +339,7 @@ function ClientWelcome() {
         <p className="page-sub" style={{ marginBottom: 24 }}>
           Add the hub your group uses. You can add more hubs later and switch between them from the top bar.
         </p>
-        <AddHubForm onDone={() => {}} />
+        <AddHubForm onDone={() => {}} suggestedUrl={st?.suggested_hub?.url} />
         {st?.identity && (
           <div className="welcome-identity">
             <p className="field-hint">Got an invite? Join with an Ourchive identity instead: one identity works on every hub.</p>
