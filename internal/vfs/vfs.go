@@ -76,7 +76,7 @@ type AgentServer struct {
 	Meter     *TrafficMeter
 	// OnPicked, when set, is told the path the person at this machine chose in a native picker.
 	OnPicked func(path string)
-	mux       *http.ServeMux
+	mux      *http.ServeMux
 }
 
 func NewAgentServer(getConfig func() ConfigSnapshot, meter *TrafficMeter) *AgentServer {
