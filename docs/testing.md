@@ -1,0 +1,121 @@
+# Testing
+
+This page lists what the automated tests cover, what still needs a person, and how to check it.
+Commands are for PowerShell from the repository root unless noted.
+
+## Running the automated tests
+
+```powershell
+go test ./...                              # hub, agent and every internal package
+cd client; go test . ./internal/...; cd .. # the desktop app's Go module
+npm --prefix web run build                 # typecheck and build the website
+npm --prefix web run build:client          # typecheck and build the app's UI
+```
+
+`go test ./...` inside `client/` also tries to build `client/build/ios`, which has no `main`.
+Use `go test . ./internal/...` there instead.
+
+## What the automated tests cover
+
+| Area | Tests | Covers |
+| :--- | :--- | :--- |
+| Identity crypto | `internal/identity` | BIP39 vectors, every key derivation against fixed vectors, the identity file format (a fixed file vector), certificates, device lists, signed actions, move statements |
+| Hub identity protocols | `cmd/hub/identity_routes_test.go` | Hub key pinning, join (with avatar), key sign-in (replay, stale and revoked cases), device lists, link, move, relink, revoking keys and devices, admin labels |
+| App identity, end to end | `cmd/hub/client_identity_e2e_test.go` | The app's backend against a real hub over HTTP: create, join by invite link, lock/unlock with automatic sign-in, backup and restore on a second device, linking a web account, keep-unlocked across a restart, refusing a hub whose key changed |
+| Server pairing | `cmd/hub/pairing_routes_test.go`, `cmd/hub/client_pairing_e2e_test.go` | Start, look up, approve, collect; another member or another key refused; device certificates refused; a server key can't open a session; the app's own device stays on the list |
+| Reconnecting a machine | `internal/tunnel/reconnect_test.go`, `internal/agentcore/reconnect_test.go` | A reconnect token keeps the node, folders and settings; only the owner may reconnect; the old key is refused; a deleted machine is refused; the agent stops retrying on both and says why |
+| Tunnel errors | `internal/agentcore` | A hub that never answers gives "can't reach … no answer within …" without the signed URL; ordinary HTTP errors keep retrying |
+| Transport rules | `internal/hubaddr`, `internal/clientcore`, `internal/agentcore`, `cmd/hub/headers_test.go` | `http://` only for this computer, the `OURCHIVE_ALLOW_INSECURE_HUBS` override, enroll refusing plain http, HSTS only over https |
+| App backend | `internal/clientcore` | Hub proxy, sessions, the bridge's header check, deep links, `ourchive://open?hub=` switching to or suggesting a hub |
+| Local service socket | `internal/ipc`, `internal/hostservice` | Calls, errors, pushed events, refusing a second service, replacing a stale socket, status/retry/subscribe over the socket |
+| Host health | `internal/hosthealth` | Every status (ok, unavailable, missing, replaced, changed), markers, the grace rule, the event log, reading a real volume ID |
+| Usage | `internal/usage`, `cmd/hub/usage_routes_test.go` | Per-hub, per-day totals with save and reload; splitting a device cap; "my hosts" lists only your own machines |
+| Agent engine | `internal/agentcore` | Enrollment, the tunnel, reconnecting after the hub drops it, parking after max retries, the instance lock on Windows |
+| Desktop tray | `client/internal/trayui` | Status icons and tooltip text, including refused machines |
+
+## Manual checks
+
+These need a person, a real window or a real network. Each one says what to do and what you
+should see. The first group is the most useful to do soon.
+
+### Desktop app: identities (phase 3)
+
+Use a fresh hub (`.\dev.ps1 -Fresh`) and the built app (`cd client; wails3 task build; .\bin\ourchive.exe`).
+Quit any running Ourchive from the tray first: a second copy only hands off to the first.
+
+1. **Create an identity.** Open "Set up or restore your identity", enter a profile, choose "Password and a secret key", and finish the 24-word check.
+   - The phrase appears once, and the confirm step asks for three of the words.
+   - The keep-unlocked question comes only after the wizard.
+2. **Join with an invite link.** Create an invite on the hub's Admin page and paste `http://localhost:8080/join#<code>` into "Join with an invite".
+   - The prompt shows what the hub will receive.
+   - After joining you are signed in without a password.
+3. **Restart while locked.** Choose "no" to keep-unlocked, then quit and relaunch.
+   - The "Your identity is locked" banner appears.
+   - Unlocking with the password and secret key signs you in on its own.
+4. **Keep unlocked.** Turn it on in "Your identity", then quit and relaunch. You should be unlocked and signed in at once.
+5. **Join link from outside.** Run `ourchive://join?hub=http://localhost:8080&invite=<code>` with Win+R. The join prompt opens filled in, and nothing happens until you confirm.
+6. **Link an existing web account.** Sign in with a hub password in the app, then press "Link" in the hub switcher. From then on the identity signs you in.
+7. **Backup and restore.** Save a backup file, then restore it on another Windows user account (or another PC).
+   - The restored app lists the same hubs.
+   - The hub's Admin → member → identity view shows two devices.
+
+### Desktop app: everyday use
+
+1. **Sign-in screen.** On a hub you aren't signed in to, the top button is "Sign in with your browser".
+   - With the browser already signed in, approving there signs the app in.
+   - While it waits, the button reads "Open your browser again".
+2. **Open from the website.** On the hub's Contribution page in a browser, press "Open Ourchive app".
+   - For a hub the app already has, the app switches to it.
+   - For a new hub, "Add hub" opens filled in, and nothing is added until you press Add hub.
+   - Cancel dismisses it.
+   - Known issue: the window may not come to the front on its own.
+3. **Reconnect a machine.** On the Contribution page, use "Connect a machine" with the name of one of your offline machines. "Reconnect <name>" is preselected, and after reconnecting the machine keeps its shared folders.
+4. **Refused machine.** Delete this computer's machine on the hub's Contribution page.
+   - The "This computer" card says the hub no longer has it and offers "Connect again".
+   - A red banner links to Contribution.
+5. **Retry.** Stop the hub, then press "Retry now". The button reads "Connecting…" while each attempt runs, and the error names the hub without a long URL.
+6. **Plain http elsewhere.** Add `http://192.168.1.20:8080` (any non-local address) as a hub.
+   - It is refused with a message about https.
+   - With `OURCHIVE_ALLOW_INSECURE_HUBS=1` set before starting the app, it is allowed.
+7. **Icon.** At 100%, 125% and 150% display scaling, the title bar, taskbar and Alt+Tab show the Ourchive mark, crisp at small sizes.
+8. **First-run screen layout.** Known issue: empty space beside "Add hub" and an unneeded scrollbar in the narrow window.
+
+### Command-line agent
+
+1. **Status over the local socket.** With the app running (or `ourchive-agent run`), run `ourchive-agent status`.
+   - It prints the service, its version and pid, and one line per hub.
+   - `--json` prints the same as JSON.
+   - With neither running, it says no service is running.
+2. **Enrolling over plain http to another computer** fails before any network call: `ourchive-agent enroll --hub http://example.com --token x`.
+
+### Server pairing (scaffold: no app UI or agent command yet)
+
+Use a fresh hub and an identity that has joined it in the app. In PowerShell:
+
+```powershell
+# 1. As the "server": start pairing with any Ed25519 public key (base64), e.g. one from a test.
+$body = @{ device_pubkey = "<base64 public key>"; name = "nas" } | ConvertTo-Json
+Invoke-RestMethod -Method Post http://localhost:8080/api/identity/pairing -Body $body -ContentType application/json
+```
+
+2. Look the code up and approve it through the app's bridge (in the app's developer tools, or with
+   the `X-Ourchive-Client: 1` header against the app's local address):
+   - `POST /_client/hubs/<hub id>/pairing/lookup {"code": "…"}` shows the name and fingerprint;
+   - `POST /_client/hubs/<hub id>/pairing/approve {"code": "…"}` approves it.
+3. Admin → the member → identity should now list a `server` device named "nas".
+
+Collecting the certificate needs a signature from the server's key. That is covered by the
+automated tests and isn't practical by hand.
+
+### Hosted hub
+
+1. **HSTS.** After deploying, `curl -sI https://<your hub>/ | Select-String Strict-Transport` shows `max-age=31536000`.
+2. **Loopback binding (systemd installs).** `ss -ltnp | grep 8080` on the server shows `127.0.0.1:8080`, not `0.0.0.0:8080`.
+
+## Not tested anywhere yet
+
+- **macOS and Linux builds of the app.** There is no keep-unlocked on either yet (no Keychain or Secret Service). The service socket and host-health volume IDs are only exercised on Windows here.
+- **The macOS app icon.** `client/build/appicon.icon` was updated, but `Assets.car` is only rebuilt by a build on a Mac.
+- **The bridge pairing routes** (`/_client/hubs/{id}/pairing/*`) on their own. The manager methods behind them are tested end to end.
+- **The app serving the service socket.** It's wired, but only the CLI path and the socket itself are tested.
+- **Mobile builds**, which are still previews.

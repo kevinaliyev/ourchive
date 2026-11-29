@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/ourchive-banner.svg" alt="Ourchive — Self-hosted pooled cloud storage, previewer, and GPU converter" width="100%" />
+  <img src="docs/assets/ourchive-banner.svg" alt="Ourchive — self-hosted pooled storage for invite-only groups, with a desktop app, one identity across hubs, and a GPU converter" width="100%" />
 </p>
 
 <p align="center">
@@ -7,11 +7,15 @@
   &nbsp;&middot;&nbsp;
   <a href="docs/deployment.md">Deployment</a>
   &nbsp;&middot;&nbsp;
+  <a href="docs/client.md">Desktop App</a>
+  &nbsp;&middot;&nbsp;
   <a href="docs/agent.md">Contributor Agent</a>
   &nbsp;&middot;&nbsp;
   <a href="docs/converter.md">Media &amp; Doc Converter</a>
   &nbsp;&middot;&nbsp;
   <a href="docs/security.md">Security Model</a>
+  &nbsp;&middot;&nbsp;
+  <a href="docs/testing.md">Testing</a>
 </p>
 
 ---
@@ -19,6 +23,8 @@
 **Ourchive** is a self-hosted, invite-only platform that lets a private group pool storage and GPU compute from their own Windows, macOS, and Linux machines behind home NAT.
 
 A single small VPS runs the **Hub** control plane (auth, search, permissions, thumbnails, WebRTC signaling, and isolated share links), while bulk downloads, uploads, and `.zip` exports stream **directly peer-to-peer** between browsers and contributor machines—keeping VPS egress near zero.
+
+The **desktop app** is the same UI in a native window. It contributes its computer from the tray, with no console window. It also carries an **Ourchive identity**: one recovery phrase from which the app derives a separate key for every hub. You can join and sign in to any number of hubs without a password, and hubs can't link your keys to each other.
 
 ---
 
@@ -32,6 +38,22 @@ A single small VPS runs the **Hub** control plane (auth, search, permissions, th
 | **Rich Previewer & Share Links** | Hub-cached WebP thumbnails (browse even when nodes are offline), global search, rename/multi-select, and an isolated `s.yourdomain.com` subdomain for Discord/web embeds |
 | **3-Tier Media & Doc Converter** | Full `vert.sh`-parity video/audio/image conversion via discrete GPU `ffmpeg`, plus LibreOffice/Pandoc/pure-Go and browser-local conversion for PDF, DOCX, ODT, EPUB, RTF, CSV, JSON, XML, YAML |
 | **Invite-Only Auth & ACLs** | Argon2id + invite lineage tree, **Passkeys (WebAuthn + Signal API)**, **OpenID Connect (OIDC PKCE)**, per-mount group ACLs, real-time SSE, and tiered audit logs |
+| **Desktop App** | Wails app for Windows, macOS and Linux: tray, background contributing, `ourchive://` links, browser sign-in handoff (PKCE), several hubs side by side, one-click "Reconnect" for a machine you already added |
+| **Identities & Devices** | BIP39 recovery phrase, per-hub Ed25519 account and device keys, an encrypted identity file (Argon2id + XChaCha20-Poly1305, optional secret key), signed device lists, hub key pinning, join-by-invite and key sign-in, server pairing codes |
+
+---
+
+## Where Things Stand
+
+| | Status |
+| :--- | :--- |
+| Hub, agent, web UI, converter, share links | Built |
+| Desktop app: tray, contributing, browser sign-in, multiple hubs, reconnecting a machine | Built |
+| Identities: phrase and keys, hub protocols (join, key sign-in, device lists, move), app create/restore/unlock/join/link | Built, with automated end-to-end tests; manual checks listed in [docs/testing.md](docs/testing.md) |
+| Local service socket (`ourchive-agent status`) | Scaffolded: moving the engine into a separate login-started service is next |
+| Server pairing ("Add a server") | Scaffolded: hub and app sides work; the `ourchive-agent pair` command and device-key tunnel sign-in are next |
+| Host health (folder markers, missing/unavailable statuses) | Scaffolded: checks and statuses exist; not run by the agent yet |
+| Usage counters and a device-wide bandwidth cap | Scaffolded: meter and cap split exist; not wired into transfers yet |
 
 ---
 
@@ -39,7 +61,7 @@ A single small VPS runs the **Hub** control plane (auth, search, permissions, th
 
 ```mermaid
 flowchart LR
-    Browser["Web Client<br/>OPFS / IDB Cache"]
+    Browser["Web Client / Desktop App<br/>OPFS / IDB Cache"]
     Hub["Ourchive Hub (VPS)<br/>Auth · SQLite WAL · ~2 KB SDP"]
     Agent["Contributor Agent (Home PC)<br/>os.OpenRoot · GPU ffmpeg"]
     Share["s.yourdomain.com<br/>Isolated Public Embeds"]
@@ -58,11 +80,15 @@ Because the VPS only coordinates metadata, thumbnails, and ~2 KB WebRTC handshak
 
 ### 1. Local Development (Windows)
 ```powershell
-.\dev.ps1 -Agent
+.\dev.ps1          # hub on :8080 + Vite on :5173
+.\dev.ps1 -Fresh   # move ./data aside and start empty (first-run admin setup)
+.\dev.ps1 -BuildWeb  # build web/dist first (the app's browser sign-in opens :8080)
 ```
 - Hub API & static UI: `http://localhost:8080`
-- Vite dev server (HMR): `http://localhost:5173`
+- Vite dev server (HMR): `http://localhost:5173` (it also proxies the agent tunnel)
 - Isolated share subdomain: `http://s.localhost:8080/<slug>`
+
+Plain `http://` works only for hubs on your own computer. The app and `ourchive-agent enroll` require `https://` for any other address. Set `OURCHIVE_ALLOW_INSECURE_HUBS=1` to test against a development hub elsewhere on your network.
 
 ### 2. Production VPS (Docker Compose + Caddy)
 Point `archive.yourdomain.com` and `s.yourdomain.com` to your VPS, then:
@@ -118,7 +144,8 @@ Add `--read-only` to `enroll` to enforce local read-only protection on the contr
 | [Desktop App](docs/client.md) | Native client for Windows/macOS/Linux (members-only on mobile), tray + embedded agent, one UI shared with the website, browser sign-in handoff, building |
 | [Contributor Agent](docs/agent.md) | Windows/macOS/Linux installation, CLI flags, multi-hub configs, `os.OpenRoot` confinement, logon service, signed auto-updates |
 | [Media & Doc Converter](docs/converter.md) | 3-tier routing, GPU hardware detection (AMD/NVIDIA/Intel/Apple), full `vert.sh`-parity + document format matrix |
-| [Security Model](docs/security.md) | Owner sovereignty invariants, Argon2id + invites, Passkeys (WebAuthn + Signal API), OIDC PKCE, per-mount group ACLs, audit logs |
+| [Security Model](docs/security.md) | Owner sovereignty invariants, Argon2id + invites, Passkeys (WebAuthn + Signal API), OIDC PKCE, per-mount group ACLs, audit logs, transport rules |
+| [Testing](docs/testing.md) | What the automated tests cover, what still needs a manual check, and how to do each check |
 
 ---
 
@@ -135,9 +162,10 @@ ourchive/
 │   │   ├── routes_shares.go        # Share links API & sticky broadcasts
 │   │   ├── routes_compute.go       # 3-tier converter GPU compute proxy & job history
 │   │   ├── routes_client.go        # Desktop-app browser sign-in handoff (PKCE one-time codes)
+│   │   ├── routes_identity.go      # Identity protocols: key sign-in, join, link, device lists, move, pairing
 │   │   └── routes_system.go        # SSE stream (/api/events), health, Hub policy & settings
 │   └── agent/
-│       └── main.go                 # Headless CLI over internal/agentcore (enroll, run, service, update)
+│       └── main.go                 # Headless CLI over internal/agentcore (enroll, run, status, service, update)
 ├── client/                         # Desktop app (separate Go module, Wails v3): window, tray, deep links
 ├── internal/
 │   ├── agentcore/                  # Agent engine: enroll, WSS+yamux tunnel, multi-hub Runner, instance lock
@@ -146,16 +174,25 @@ ourchive/
 │   ├── audit/                      # Tiered audit logging
 │   ├── auth/                       # Sessions, Argon2id, invites, ACLs, WebAuthn, OIDC
 │   ├── clientcore/                 # Desktop app backend: hub proxy, saved hubs/sessions, /_client bridge
+│   ├── clientidentity/             # The app's identity: file, unlock, Windows DPAPI, join, link, pairing
 │   ├── compute/                    # Hardware-accelerated ffmpeg + document/data converter
-│   ├── db/                         # SQLite WAL loader & embedded migrations (001–009)
+│   ├── db/                         # SQLite WAL loader & embedded migrations (001–013)
 │   ├── events/                     # Real-time SSE pub/sub broker
 │   ├── handoff/                    # One-time PKCE codes for the app's browser sign-in
+│   ├── hosthealth/                 # Folder markers and share health checks (ok/unavailable/missing/…)
+│   ├── hostservice/                # The background service's API over ipc (status, retry, subscribe)
+│   ├── hubaddr/                    # Hub address rules shared by app and agent (https except localhost)
+│   ├── hubidentity/                # Hub side of identities: hub key, sign-in, join, rosters, pairing
+│   ├── identity/                   # Recovery phrase, key derivations, identity file, certs, device lists
+│   ├── ipc/                        # Per-user local socket protocol between service and front ends
+│   ├── prefs/                      # The app's preferences.toml (comments kept on write)
 │   ├── service/                    # Zero-UAC logon service installer (Win/macOS/Linux)
 │   ├── settings/                   # Hub policy, relay caps, OIDC & Edge Storage config
 │   ├── shares/                     # Share links & isolated s. subdomain OpenGraph embeds
 │   ├── storage/                    # Optional S3 / Cloudflare R2 / Bunny.net edge offload
 │   ├── tunnel/                     # Ed25519-authenticated WSS + yamux tunnel broker
 │   ├── updater/                    # SHA-256 + Ed25519 verified binary self-updater
+│   ├── usage/                      # Per-hub traffic totals and the device-wide bandwidth cap split
 │   └── vfs/                        # os.OpenRoot VFS, WebRTC P2P DataChannels, zip, thumbs, tags
 ├── pkg/protocol/                   # Shared Hub <-> Agent wire structs
 ├── web/src/                        # React 19 + TypeScript + Vite frontend
@@ -182,9 +219,14 @@ go build ./...
 # Type-check and build the Web UI
 npm --prefix web run build
 
-# Desktop app (see docs/client.md for prerequisites)
-(cd client && wails3 task build)
+# Desktop app (a separate Go module; see docs/client.md for prerequisites)
+(cd client && go test . ./internal/... && wails3 task build)
+
+# Redraw the app icons from the Ourchive mark (writes client/build/appicon.png and windows/icon.ico)
+(cd client && go run ./scripts/appicon)
 ```
+
+See [docs/testing.md](docs/testing.md) for what each suite covers and the manual checks that remain.
 
 Cross-platform Agent release binaries:
 - **Windows**: `.\scripts\build-agent.ps1 -Version v0.3.0`
