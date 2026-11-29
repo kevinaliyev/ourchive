@@ -1,7 +1,9 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +46,29 @@ func TestThumbContentTypeOnlyImages(t *testing.T) {
 		if _, ok := thumbContentType(raw); ok != want {
 			t.Errorf("%q: ok=%v, want %v", raw, ok, want)
 		}
+	}
+}
+
+func TestFirstRunSetupNeedsTheCode(t *testing.T) {
+	app, h := setupTestHub(t)
+	app.setupCode = "ABCDE-FGHJK"
+	post := func(code string) int {
+		body := `{"email":"admin@example.com","display_name":"Admin","password":"password1234","setup_code":"` + code + `"}`
+		r := httptest.NewRequest("POST", "/api/auth/setup", strings.NewReader(body))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := post(""); code != http.StatusForbidden {
+		t.Fatalf("no code: HTTP %d", code)
+	}
+	if code := post("ABCDE-XXXXX"); code != http.StatusForbidden {
+		t.Fatalf("wrong code: HTTP %d", code)
+	}
+	if code := post("abcde fghjk"); code != http.StatusCreated {
+		t.Fatalf("right code (any case, spaces): HTTP %d", code)
+	}
+	if c := newSetupCode(); len(c) != 11 || c[5] != '-' {
+		t.Fatalf("setup code %q", c)
 	}
 }

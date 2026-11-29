@@ -129,6 +129,12 @@ export interface FolderMount {
   health_since?: string;
 }
 
+/** What the hub knows about a member's app identity (GET /api/auth/identity). */
+export interface AccountIdentity {
+  keys: { id: string; fingerprint: string; created_at: string; revoked_at?: string }[];
+  devices: { id: string; name: string; kind: string; fingerprint: string; in_roster: boolean; last_seen_at?: string; revoked_at?: string }[];
+}
+
 export interface UsageReport {
   today_up_bytes: number;
   today_down_bytes: number;
@@ -393,7 +399,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<HealthPayload>("/api/health"),
   authStatus: () => request<AuthStatus>("/api/auth/status"),
-  setupAdmin: (body: { email: string; username?: string; display_name: string; password: string }) =>
+  setupAdmin: (body: { email: string; username?: string; display_name: string; password: string; setup_code?: string }) =>
     request<{ user: User }>("/api/auth/setup", { method: "POST", body: JSON.stringify(body) }),
   login: (body: { identifier: string; password: string }) =>
     request<{ user: User }>("/api/auth/login", { method: "POST", body: JSON.stringify(body) }),
@@ -649,6 +655,9 @@ export const api = {
 
   listOIDCProviders: () =>
     request<{ providers: { id: string; name: string }[]; passkeys_enabled: boolean }>("/api/auth/oidc/providers"),
+  /** The signed-in member's own linked app identity (keys and devices), and unlinking it. */
+  myIdentity: () => request<AccountIdentity>("/api/auth/identity"),
+  unlinkIdentity: () => request<{ revoked_keys: number }>("/api/auth/identity/unlink", { method: "POST" }),
   listPasskeys: () =>
     request<{
       rpId: string;

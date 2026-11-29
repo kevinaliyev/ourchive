@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,12 +40,21 @@ func connectAndServe(
 	computeCaps protocol.ComputeCapabilities,
 	onConnected func(),
 ) error {
-	wsURL, err := buildTunnelURL(cfg.HubURL, cfg.NodeID, privKey)
+	// Handshake 2 (the signature in headers, bound to the hub) when the hub offers it; the
+	// query-string handshake otherwise.
+	var header http.Header
+	var wsURL string
+	var err error
+	if hubID := handshakeHubID(ctx, cfg.HubURL); hubID != "" {
+		wsURL, header, err = buildTunnelRequest(cfg.HubURL, hubID, cfg.NodeID, privKey)
+	} else {
+		wsURL, err = buildTunnelURL(cfg.HubURL, cfg.NodeID, privKey)
+	}
 	if err != nil {
 		return err
 	}
 
-	ws, err := dialTunnel(ctx, cfg.HubURL, wsURL)
+	ws, err := dialTunnel(ctx, cfg.HubURL, wsURL, header)
 	if err != nil {
 		return err
 	}
@@ -313,6 +325,53 @@ func buildTunnelURL(hubURL, nodeID string, priv ed25519.PrivateKey) (string, err
 	return u.String(), nil
 }
 
+// buildTunnelRequest makes handshake 2: the tunnel URL carries nothing secret, and the signature,
+// bound to the hub's ID, goes in headers, so it stays out of proxy logs and can't open the
+// machine's tunnel on another hub.
+func buildTunnelRequest(hubURL, hubID, nodeID string, priv ed25519.PrivateKey) (string, http.Header, error) {
+	u, err := url.Parse(hubURL)
+	if err != nil {
+		return "", nil, err
+	}
+	if u.Scheme == "https" {
+		u.Scheme = "wss"
+	} else {
+		u.Scheme = "ws"
+	}
+	u.Path = "/api/agent/tunnel"
+	u.RawQuery = ""
+	ts := time.Now().Unix()
+	nb := make([]byte, 16)
+	if _, err := rand.Read(nb); err != nil {
+		return "", nil, err
+	}
+	nonce := base64.RawURLEncoding.EncodeToString(nb)
+	h := http.Header{}
+	h.Set(tunnel.HeaderNode, nodeID)
+	h.Set(tunnel.HeaderTS, strconv.FormatInt(ts, 10))
+	h.Set(tunnel.HeaderNonce, nonce)
+	h.Set(tunnel.HeaderSig, tunnel.SignHandshake2(hubID, nodeID, nonce, ts, priv))
+	return u.String(), h, nil
+}
+
+// handshakeHubID returns the hub's ID when it accepts handshake 2, and "" for older hubs or when
+// /api/health doesn't answer (the dial then reports the real problem).
+func handshakeHubID(ctx context.Context, hubURL string) string {
+	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var health struct {
+		HubID          string `json:"hub_id"`
+		AgentHandshake int    `json:"agent_handshake"`
+	}
+	if err := hubJSON(hctx, http.DefaultClient, http.MethodGet, strings.TrimRight(hubURL, "/")+"/api/health", nil, &health, http.StatusOK); err != nil {
+		return ""
+	}
+	if health.AgentHandshake < 2 {
+		return ""
+	}
+	return health.HubID
+}
+
 // dialTimeout bounds one tunnel handshake. A variable so tests can shorten it.
 var dialTimeout = 15 * time.Second
 
@@ -328,10 +387,14 @@ func (e *RejectedError) Error() string { return e.msg }
 
 // dialTunnel opens the tunnel WebSocket. Its errors name the hub's host but never the signed
 // URL, so they can be shown to the user and logged as they are.
-func dialTunnel(ctx context.Context, hubURL, wsURL string) (*websocket.Conn, error) {
+func dialTunnel(ctx context.Context, hubURL, wsURL string, header http.Header) (*websocket.Conn, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	ws, resp, err := websocket.Dial(dialCtx, wsURL, nil)
+	var opts *websocket.DialOptions
+	if header != nil {
+		opts = &websocket.DialOptions{HTTPHeader: header}
+	}
+	ws, resp, err := websocket.Dial(dialCtx, wsURL, opts)
 	if err == nil {
 		return ws, nil
 	}

@@ -81,7 +81,7 @@ Because the VPS only coordinates metadata, thumbnails, and ~2 KB WebRTC handshak
 ### 1. Local Development (Windows)
 ```powershell
 .\dev.ps1          # hub on :8080 + Vite on :5173
-.\dev.ps1 -Fresh   # move ./data aside and start empty (first-run admin setup)
+.\dev.ps1 -Fresh   # move ./data aside and start empty (first-run admin setup; the code is in the hub's output)
 .\dev.ps1 -BuildWeb  # build web/dist first (the app's browser sign-in opens :8080)
 ```
 - Hub API & static UI: `http://localhost:8080`

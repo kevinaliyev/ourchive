@@ -131,7 +131,7 @@ func TestDialErrorsNameTheHostNotTheSignedURL(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	_, err := dialTunnel(context.Background(), srv.URL, strings.Replace(srv.URL, "http", "ws", 1)+"/api/agent/tunnel?node_id=n&ts=1&sig=SECRET")
+	_, err := dialTunnel(context.Background(), srv.URL, strings.Replace(srv.URL, "http", "ws", 1)+"/api/agent/tunnel?node_id=n&ts=1&sig=SECRET", nil)
 	if err == nil {
 		t.Fatal("expected a dial error")
 	}
@@ -146,7 +146,7 @@ func TestDialErrorsNameTheHostNotTheSignedURL(t *testing.T) {
 		http.Error(w, "handshake timestamp expired", http.StatusUnauthorized)
 	}))
 	defer srv2.Close()
-	_, err = dialTunnel(context.Background(), srv2.URL, strings.Replace(srv2.URL, "http", "ws", 1)+"/?sig=SECRET")
+	_, err = dialTunnel(context.Background(), srv2.URL, strings.Replace(srv2.URL, "http", "ws", 1)+"/?sig=SECRET", nil)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 401: handshake timestamp expired") || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("401 error = %v", err)
 	}

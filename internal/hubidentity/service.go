@@ -184,7 +184,7 @@ func (s *Service) SignIn(ctx context.Context, req SignInRequest) (*SignInResult,
 
 // TagSession records which device opened a session, so revoking the device ends it.
 func (s *Service) TagSession(ctx context.Context, sessionID, deviceID string) error {
-	_, err := s.store.DB.ExecContext(ctx, `UPDATE sessions SET device_id = ? WHERE id = ?`, deviceID, sessionID)
+	_, err := s.store.DB.ExecContext(ctx, `UPDATE sessions SET device_id = ? WHERE id = ?`, deviceID, auth.SessionKey(sessionID))
 	return err
 }
 
@@ -652,6 +652,30 @@ func (s *Service) ForUser(ctx context.Context, userID string) (*UserIdentity, er
 		out.Devices = append(out.Devices, d)
 	}
 	return out, rows.Err()
+}
+
+// Unlink revokes every active account key of userID, as the member asks from the hub's website:
+// their app installs and servers stop signing in, and app sessions end. Password, passkey and
+// other sign-ins stay.
+func (s *Service) Unlink(ctx context.Context, userID string) (int, error) {
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT id FROM account_keys WHERE user_id = ? AND revoked_at IS NULL`, userID)
+	if err != nil {
+		return 0, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	_ = rows.Close()
+	for _, id := range ids {
+		if err := s.RevokeKey(ctx, userID, id); err != nil {
+			return 0, err
+		}
+	}
+	return len(ids), nil
 }
 
 // RevokeKey revokes one of a user's account keys and ends app sessions of its devices.

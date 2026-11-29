@@ -260,9 +260,10 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"initialized":        count > 0,
-			"auth_identity_mode": settingsStore.Get().AuthIdentityMode,
-			"user":               authSvc.CurrentUser(r),
+			"initialized":         count > 0,
+			"setup_code_required": count == 0 && h.setupCode != "",
+			"auth_identity_mode":  settingsStore.Get().AuthIdentityMode,
+			"user":                authSvc.CurrentUser(r),
 		})
 	})
 
@@ -277,9 +278,14 @@ func (h *hubApp) registerAuthRoutes(appMux *http.ServeMux) {
 			Username    string `json:"username"`
 			DisplayName string `json:"display_name"`
 			Password    string `json:"password"`
+			SetupCode   string `json:"setup_code"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if h.setupCode != "" && !setupCodeOK(h.setupCode, req.SetupCode) {
+			writeError(w, http.StatusForbidden, "the setup code is missing or wrong; it's printed in the hub's log when it starts")
 			return
 		}
 		u, err := authSvc.SetupHostAdmin(r.Context(), req.Email, req.Username, req.DisplayName, req.Password)

@@ -113,6 +113,12 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 
 	appMux.HandleFunc("POST /api/identity/link", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		me := auth.UserFromContext(r.Context())
+		// Linking gives an app lasting key access to the account, so a stolen old session can't do
+		// it: the sign-in has to be recent (the app links right after its own sign-in).
+		if c, err := r.Cookie(auth.SessionCookieName); err != nil || !recentSession(r.Context(), authSvc, c.Value) {
+			writeError(w, http.StatusForbidden, "for safety, linking the app needs a recent sign-in: sign out, sign in again, then link within 10 minutes")
+			return
+		}
 		var req hubidentity.LinkRequest
 		if !decodeIdentityBody(w, r, &req) {
 			return
@@ -123,6 +129,32 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 			return
 		}
 		openSession(w, r, res, "identity.linked", http.StatusOK)
+	}))
+
+	// The signed-in member's own app identity: which keys and devices are linked, and unlinking
+	// them all. Linking only happens from the app; this lets a member who didn't link one notice
+	// it and remove it.
+	appMux.HandleFunc("GET /api/auth/identity", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		me := auth.UserFromContext(r.Context())
+		info, err := idSvc.ForUser(r.Context(), me.ID)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	}))
+	appMux.HandleFunc("POST /api/auth/identity/unlink", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		me := auth.UserFromContext(r.Context())
+		n, err := idSvc.Unlink(r.Context(), me.ID)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		auditSvc.Log(r.Context(), audit.Entry{
+			Category: audit.CategoryCore, Action: "identity.unlinked", ActorID: me.ID, ActorLabel: me.Label(),
+			TargetType: "user", TargetID: me.ID, Metadata: map[string]any{"keys": n}, IPAddress: audit.ClientIP(r),
+		})
+		writeJSON(w, http.StatusOK, map[string]int{"revoked_keys": n})
 	}))
 
 	appMux.HandleFunc("PUT /api/identity/roster", limited(func(w http.ResponseWriter, r *http.Request) {
@@ -215,6 +247,7 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 			return err
 		}
 		idSvc.DevicesChanged = h.broker.RecheckDevices
+		h.broker.HubID = idSvc.HubID()
 	}
 	appMux.HandleFunc("POST /api/agent/enroll-server", limited(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -449,4 +482,12 @@ func (h *hubApp) hubIdentityHealth() (hubID, hubPubkey string) {
 		return "", ""
 	}
 	return h.identitySvc.HubID(), base64.StdEncoding.EncodeToString(h.identitySvc.HubPubkey())
+}
+
+// recentSessionWindow is how old a sign-in may be for actions that hand out lasting access.
+const recentSessionWindow = 10 * time.Minute
+
+func recentSession(ctx context.Context, authSvc *auth.Service, token string) bool {
+	created, err := authSvc.SessionCreatedAt(ctx, token)
+	return err == nil && time.Since(created) <= recentSessionWindow
 }

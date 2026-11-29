@@ -44,6 +44,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(() => {
     try {
@@ -131,6 +132,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
           username: username.trim() || undefined,
           display_name: displayName,
           password,
+          setup_code: setupCode.trim(),
         });
       } else if (mode === "invite") {
         res = await api.registerWithInvite({
@@ -245,6 +247,29 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
                 placeholder="OUR-XXXX-XXXX-XXXX"
+              />
+            </div>
+          )}
+
+          {!initialized && (
+            <div className="field">
+              <label htmlFor="auth-setup-code">Setup code</label>
+              <span id="auth-setup-code-hint" className="field-hint">
+                Printed in the hub&apos;s log when it starts, so only whoever runs the hub can set it up.
+              </span>
+              <input
+                id="auth-setup-code"
+                name="setup_code"
+                type="text"
+                className="mono"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                required
+                aria-describedby="auth-setup-code-hint"
+                value={setupCode}
+                onChange={(e) => setSetupCode(e.target.value)}
+                placeholder="XXXXX-XXXXX"
               />
             </div>
           )}

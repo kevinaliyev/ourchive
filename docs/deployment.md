@@ -50,7 +50,7 @@ Caddy automatically provisions and renews Let's Encrypt HTTPS certificates for b
    docker compose up -d --build
    ```
 
-4. Visit `https://archive.yourdomain.com` to complete **First-Run Setup** and create the initial `host_admin` account.
+4. Visit `https://archive.yourdomain.com` to complete **First-Run Setup** and create the initial `host_admin` account. Setup asks for the code the hub prints in its log when it starts with no accounts (`docker compose logs hub | grep "setup code"`), so nobody else can claim a new hub first. Set `OURCHIVE_SETUP_CODE` to choose it yourself.
 
 ### Updating After a Git Pull (Zero Data Loss)
 Your SQLite database (`./data/ourchive.db`) and thumbnail cache (`./data/thumbs/`) are mounted on the host outside the container, and schema migrations run automatically on startup:
@@ -106,6 +106,7 @@ sqlite3 data/ourchive.db ".backup 'data/ourchive-backup-$(date +%F).db'"
 | `OURCHIVE_CLIENT_RELEASE_REPO` | *(empty)* | `owner/repo` whose newest published `client-v*` release provides the desktop app downloads shown on the Contribution page. When unset, installers named `ourchive-client-*` in `OURCHIVE_DIST_DIR` are offered instead. See [Client](client.md#getting-the-app-from-the-hub-website) |
 | `OURCHIVE_SHARE_HOST` | `s.localhost` | Hostname routed to the isolated share handler |
 | `OURCHIVE_SHARE_URL` | `http://s.localhost:8080` | Base URL used when generating share links |
+| `OURCHIVE_SETUP_CODE` | *(random, printed in the log)* | Code that first-run setup asks for while the hub has no accounts |
 | `OURCHIVE_TRUSTED_PROXIES` | *(loopback and private addresses)* | Comma-separated IPs or CIDRs whose `X-Forwarded-For` is believed for rate limits and the audit log. Set it to your proxy's address if the hub is reachable from a private network other than through Caddy, or `none` to ignore forwarding headers |
 
 ---

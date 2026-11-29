@@ -63,6 +63,22 @@ Every sensitive action (auth events, invite creation/redemption, node enrollment
 
 ---
 
+## Sign-in hardening
+
+- **Sessions are stored hashed.** The database holds a SHA-256 of each session token, so a copy of
+  it can't be used to sign in. Sessions from before this change are re-stored hashed on first use.
+- **First-run setup needs a code.** A hub with no accounts prints a setup code in its log
+  (`OURCHIVE_SETUP_CODE` sets it), and creating the first Host Admin requires it.
+- **Linking the app needs a recent sign-in.** Attaching an app identity gives lasting key access,
+  so it's refused on sessions older than 10 minutes. Members see a linked identity (its key and
+  devices) in their account settings on the website and can unlink it; that revokes the keys,
+  ends app sessions and disconnects machines linked to them, and keeps password and passkey
+  sign-in.
+- **Machine handshakes are one-time and hub-bound.** Agents that see `agent_handshake: 2` in
+  `/api/health` open the tunnel with the signature in headers (not the URL, so it stays out of
+  proxy logs), over the hub ID, the node ID, a random nonce and the time. The hub accepts each
+  signature once within its 90-second window. Older agents still use the query-string handshake.
+
 ## Cross-site requests
 
 A browser may change things through `/api` only from the hub's own pages. Writes a browser marks

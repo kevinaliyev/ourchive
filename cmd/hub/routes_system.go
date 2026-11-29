@@ -64,14 +64,15 @@ func (h *hubApp) registerSystemRoutes(appMux *http.ServeMux) {
 	appMux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		hubID, hubPub := h.hubIdentityHealth()
 		writeJSON(w, http.StatusOK, healthResponse{
-			Status:     "ok",
-			HubID:      hubID,
-			HubPubkey:  hubPub,
-			Version:    "0.3.0",
-			APIVersion: clientAPIVersion,
-			HubName:    h.hubName,
-			ShareHost:  shareHost,
-			Time:       time.Now().UTC().Format(time.RFC3339),
+			Status:         "ok",
+			HubID:          hubID,
+			HubPubkey:      hubPub,
+			Version:        "0.3.0",
+			AgentHandshake: 2,
+			APIVersion:     clientAPIVersion,
+			HubName:        h.hubName,
+			ShareHost:      shareHost,
+			Time:           time.Now().UTC().Format(time.RFC3339),
 		})
 	})
 

@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -417,7 +419,7 @@ func (s *Service) CreateSession(ctx context.Context, userID string, ttl time.Dur
 	expires := now.Add(ttl)
 	_, err := s.store.DB.ExecContext(ctx,
 		`INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
-		sessionID, userID, expires.Format(time.RFC3339), now.Format(time.RFC3339),
+		SessionKey(sessionID), userID, expires.Format(time.RFC3339), now.Format(time.RFC3339),
 	)
 	if err != nil {
 		return "", time.Time{}, err
@@ -425,10 +427,30 @@ func (s *Service) CreateSession(ctx context.Context, userID string, ttl time.Dur
 	return sessionID, expires, nil
 }
 
+// SessionKey is how a session token is stored: a hash, so a copy of the database doesn't hand
+// out working sessions. The prefix tells it apart from tokens stored before hashing.
+func SessionKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return "h:" + hex.EncodeToString(sum[:])
+}
+
 func (s *Service) GetSessionUser(ctx context.Context, sessionID string) (*User, error) {
 	if sessionID == "" {
 		return nil, ErrNotFound
 	}
+	u, err := s.sessionUser(ctx, sessionID, SessionKey(sessionID))
+	if !errors.Is(err, ErrNotFound) || strings.HasPrefix(sessionID, "h:") {
+		return u, err
+	}
+	// A session from before tokens were hashed: accept it once and store it hashed.
+	u, err = s.sessionUser(ctx, sessionID, sessionID)
+	if err == nil {
+		_, _ = s.store.DB.ExecContext(ctx, `UPDATE sessions SET id = ? WHERE id = ?`, SessionKey(sessionID), sessionID)
+	}
+	return u, err
+}
+
+func (s *Service) sessionUser(ctx context.Context, sessionID, key string) (*User, error) {
 	var u User
 	var rawEmail, expiresRaw string
 	var username, invitedBy, inviteKeyID sql.NullString
@@ -438,7 +460,7 @@ func (s *Service) GetSessionUser(ctx context.Context, sessionID string) (*User, 
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.id = ?
-	`, sessionID).Scan(
+	`, key).Scan(
 		&u.ID, &rawEmail, &username, &u.DisplayName, &u.Role,
 		&invitedBy, &inviteKeyID, &canInvite, &u.InviteQuota, &u.CreatedAt, &expiresRaw,
 	)
@@ -467,8 +489,22 @@ func (s *Service) GetSessionUser(ctx context.Context, sessionID string) (*User, 
 	return &u, nil
 }
 
+// SessionCreatedAt says when the session behind token was opened, for actions that need a recent
+// sign-in.
+func (s *Service) SessionCreatedAt(ctx context.Context, token string) (time.Time, error) {
+	var raw string
+	err := s.store.DB.QueryRowContext(ctx, `SELECT created_at FROM sessions WHERE id IN (?, ?)`, SessionKey(token), token).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrNotFound
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339, raw)
+}
+
 func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
-	_, err := s.store.DB.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, sessionID)
+	_, err := s.store.DB.ExecContext(ctx, `DELETE FROM sessions WHERE id IN (?, ?)`, SessionKey(sessionID), sessionID)
 	return err
 }
 

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"log"
@@ -38,7 +40,10 @@ type healthResponse struct {
 	HubID     string `json:"hub_id"`
 	HubPubkey string `json:"hub_pubkey"`
 	ShareHost string `json:"share_host"`
-	Time      string `json:"time"`
+	// AgentHandshake is the newest tunnel handshake this hub accepts. 2: the signature goes in
+	// headers and names the hub.
+	AgentHandshake int    `json:"agent_handshake"`
+	Time           string `json:"time"`
 }
 
 // hubApp holds the shared control-plane dependencies used across route modules.
@@ -66,6 +71,9 @@ type hubApp struct {
 	agentManifestURL string
 	shareHost        string
 	shareBaseURL     string
+	// setupCode must accompany first-run setup, so whoever reaches a new hub first can't claim
+	// it. It's printed in the hub's log (or set with OURCHIVE_SETUP_CODE). Empty in tests.
+	setupCode string
 }
 
 func main() {
@@ -168,6 +176,14 @@ func main() {
 		clientDist:       clientdist.New(clientdist.Options{Repo: clientRepo, DistDir: distDir}),
 		shareHost:        shareHost,
 		shareBaseURL:     shareBaseURL,
+	}
+
+	if n, err := authSvc.UserCount(ctx); err == nil && n == 0 {
+		hub.setupCode = strings.TrimSpace(os.Getenv("OURCHIVE_SETUP_CODE"))
+		if hub.setupCode == "" {
+			hub.setupCode = newSetupCode()
+		}
+		log.Printf("first-run setup: this hub has no accounts yet. Create the Host Admin at %s with setup code %s", publicHubURL, hub.setupCode)
 	}
 
 	appMux := http.NewServeMux()
@@ -381,4 +397,31 @@ func blockedCrossOrigin(r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// newSetupCode makes a short code for first-run setup: 10 characters from an alphabet without
+// look-alikes, about 50 bits.
+func newSetupCode() string {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, 10)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	out := make([]byte, 0, 11)
+	for i, c := range b {
+		if i == 5 {
+			out = append(out, '-')
+		}
+		out = append(out, alphabet[int(c)%len(alphabet)])
+	}
+	return string(out)
+}
+
+// setupCodeOK compares a submitted first-run setup code with the hub's, ignoring case, spaces
+// and dashes.
+func setupCodeOK(want, got string) bool {
+	norm := func(s string) string {
+		return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(s)))
+	}
+	return subtle.ConstantTimeCompare([]byte(norm(want)), []byte(norm(got))) == 1
 }

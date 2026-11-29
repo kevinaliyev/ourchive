@@ -26,6 +26,8 @@ const (
 	// ActionRosterGet is signed by an account key to read its latest device list from a hub:
 	// hub_id, unix seconds.
 	ActionRosterGet = "roster-get"
+	// ActionTunnel is signed by a machine's key to open its tunnel: hub_id, node_id, unix seconds.
+	ActionTunnel = "tunnel"
 )
 
 // ActionMessage builds the exact bytes a key signs for one hub protocol

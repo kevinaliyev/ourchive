@@ -27,6 +27,7 @@ import (
 
 	"github.com/ourchive/ourchive/internal/auth"
 	"github.com/ourchive/ourchive/internal/db"
+	"github.com/ourchive/ourchive/internal/identity"
 	"github.com/ourchive/ourchive/pkg/protocol"
 )
 
@@ -86,6 +87,14 @@ type Broker struct {
 	// live one; any other error is treated as temporary.
 	DeviceCheck func(ctx context.Context, deviceID string) error
 
+	// HubID is this hub's identity ID. When set, agents may open the tunnel with a signature in
+	// headers that names the hub (handshake 2), so it can't be used on another hub and doesn't
+	// land in proxy logs.
+	HubID string
+
+	seenMu sync.Mutex
+	seen   map[string]int64 // handshake signature -> unix time it stops being valid
+
 	mu    sync.RWMutex
 	nodes map[string]*ConnectedNode
 }
@@ -104,6 +113,60 @@ func SignHandshake(nodeID string, ts int64, priv ed25519.PrivateKey) string {
 	msg := fmt.Sprintf("%s:%d", nodeID, ts)
 	sig := ed25519.Sign(priv, []byte(msg))
 	return base64.RawURLEncoding.EncodeToString(sig)
+}
+
+// HandshakeHeaders are the request headers of handshake 2.
+const (
+	HeaderNode = "X-Ourchive-Node"
+	HeaderTS   = "X-Ourchive-Ts"
+	HeaderSig  = "X-Ourchive-Sig"
+	// HeaderNonce is random per attempt, so two attempts in the same second differ and each
+	// signature can be refused once used.
+	HeaderNonce = "X-Ourchive-Nonce"
+)
+
+// SignHandshake2 signs a tunnel handshake bound to hubID: ActionMessage("tunnel", hub_id,
+// node_id, nonce, ts), base64url.
+func SignHandshake2(hubID, nodeID, nonce string, ts int64, priv ed25519.PrivateKey) string {
+	return base64.RawURLEncoding.EncodeToString(identity.SignAction(priv, identity.ActionTunnel, hubID, nodeID, nonce, strconv.FormatInt(ts, 10)))
+}
+
+func verifyHandshake2(hubID, nodeID, nonce string, ts int64, sigB64, pubB64 string) bool {
+	if len(nonce) < 16 || len(nonce) > 64 {
+		return false
+	}
+	pub, err := base64.StdEncoding.DecodeString(pubB64)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return false
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	if err != nil {
+		return false
+	}
+	return identity.VerifyAction(ed25519.PublicKey(pub), sig, identity.ActionTunnel, hubID, nodeID, nonce, strconv.FormatInt(ts, 10)) == nil
+}
+
+// firstUse records a handshake signature and reports whether it is new. A signature is valid for
+// the 90-second clock window, and remembered that long, so a captured one can't be replayed.
+func (b *Broker) firstUse(sig string, ts int64) bool {
+	now := time.Now().Unix()
+	b.seenMu.Lock()
+	defer b.seenMu.Unlock()
+	if b.seen == nil {
+		b.seen = map[string]int64{}
+	}
+	if len(b.seen) > 1024 {
+		for k, until := range b.seen {
+			if until < now {
+				delete(b.seen, k)
+			}
+		}
+	}
+	if until, ok := b.seen[sig]; ok && until >= now {
+		return false
+	}
+	b.seen[sig] = ts + 91
+	return true
 }
 
 // VerifyHandshake validates an Agent tunnel handshake signature.
@@ -369,9 +432,17 @@ func (b *Broker) reconnectNode(ctx context.Context, tokenHash, ownerID, nodeID, 
 
 // HandleAgentTunnel upgrades an authenticated Agent WebSocket into a yamux server session.
 func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
-	nodeID := r.URL.Query().Get("node_id")
-	tsStr := r.URL.Query().Get("ts")
-	sig := r.URL.Query().Get("sig")
+	// Handshake 2 carries the signature in headers and names the hub; agents fall back to the
+	// original query-string handshake for hubs that don't offer it.
+	v2 := r.Header.Get(HeaderSig) != ""
+	nodeID, tsStr, sig := r.URL.Query().Get("node_id"), r.URL.Query().Get("ts"), r.URL.Query().Get("sig")
+	if v2 {
+		nodeID, tsStr, sig = r.Header.Get(HeaderNode), r.Header.Get(HeaderTS), r.Header.Get(HeaderSig)
+		if b.HubID == "" {
+			http.Error(w, "this hub doesn't offer handshake 2", http.StatusBadRequest)
+			return
+		}
+	}
 
 	ts, err := strconv.ParseInt(tsStr, 10, 64)
 	if err != nil || nodeID == "" || sig == "" {
@@ -391,7 +462,13 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown node", http.StatusUnauthorized)
 		return
 	}
-	if !VerifyHandshake(nodeID, ts, sig, pubKey) {
+	valid := false
+	if v2 {
+		valid = verifyHandshake2(b.HubID, nodeID, r.Header.Get(HeaderNonce), ts, sig, pubKey)
+	} else {
+		valid = VerifyHandshake(nodeID, ts, sig, pubKey)
+	}
+	if !valid {
 		http.Error(w, "invalid signature", http.StatusUnauthorized)
 		return
 	}
@@ -406,6 +483,14 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+	}
+
+	// Handshake 1 (older agents) can't be made one-time: it has no nonce, so a quick reconnect
+	// repeats its signature.
+	if v2 && !b.firstUse(sig, ts) {
+		// Not a rejection of the machine: the agent signs again and retries.
+		http.Error(w, "handshake already used", http.StatusConflict)
+		return
 	}
 
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{

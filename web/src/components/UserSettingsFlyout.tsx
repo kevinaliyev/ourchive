@@ -5,7 +5,7 @@
  */
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Fingerprint, KeyRound, LogOut, Pencil, Plus, Radio, Settings, Trash2 } from "lucide-react";
-import { api, PublicNetworkConfig, User } from "../api";
+import { AccountIdentity, api, PublicNetworkConfig, User } from "../api";
 import {
   getPasskeyCapabilities,
   registerNewPasskey,
@@ -59,7 +59,12 @@ export function UserSettingsFlyout({
   const [profileSaved, setProfileSaved] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
+  const [linked, setLinked] = useState<AccountIdentity | null>(null);
   const loadPasskeys = useCallback(async () => {
+    api
+      .myIdentity()
+      .then(setLinked)
+      .catch(() => setLinked(null));
     try {
       const [res, caps] = await Promise.all([api.listPasskeys(), getPasskeyCapabilities()]);
       setPasskeys(res.credentials);
@@ -80,6 +85,25 @@ export function UserSettingsFlyout({
       void loadPasskeys();
     }
   }, [pkOpen, user.display_name, user.username, loadPasskeys]);
+
+  const activeKeys = (linked?.keys ?? []).filter((k) => !k.revoked_at);
+  const activeDevices = (linked?.devices ?? []).filter((d) => !d.revoked_at && d.in_roster);
+
+  async function handleUnlink() {
+    if (
+      !window.confirm(
+        "Unlink the Ourchive app from this account?\n\nYour app installs and servers stop signing in here, and machines connected with them disconnect. " +
+          "Your password and passkeys keep working. To use the app again, link it from the app.",
+      )
+    )
+      return;
+    try {
+      await api.unlinkIdentity();
+      await loadPasskeys();
+    } catch (err) {
+      setPkError(err instanceof Error ? err.message : "Unlinking failed");
+    }
+  }
 
   async function handleCreatePasskey() {
     setPkError(null);
@@ -433,6 +457,26 @@ export function UserSettingsFlyout({
                 </div>
               ))}
             </div>
+          )}
+
+          {activeKeys.length > 0 && (
+            <>
+              <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "6px 0" }} />
+              <strong>Linked app identity</strong>
+              <p className="inline-muted" style={{ margin: 0 }}>
+                The Ourchive app signs in to this account with a key
+                {activeKeys.length === 1 ? ` (${activeKeys[0].fingerprint})` : "s"}, from{" "}
+                {activeDevices.length === 0
+                  ? "no devices yet"
+                  : activeDevices.map((d) => `${d.name}${d.kind === "server" ? " (server)" : ""}`).join(", ")}
+                . If you didn&apos;t link it, unlink it and change your password.
+              </p>
+              <div>
+                <button type="button" className="btn btn-sm" onClick={() => void handleUnlink()}>
+                  Unlink the app
+                </button>
+              </div>
+            </>
           )}
 
           {pkError && (
