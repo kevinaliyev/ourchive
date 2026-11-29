@@ -234,7 +234,10 @@ export function App() {
           .map((n) => `${n.display_name} (↑ ${formatMbps(n.traffic?.upload_bps ?? 0)} · ↓ ${formatMbps(n.traffic?.download_bps ?? 0)})`)
           .join(", ")}`
       : "No local contributor machine connected from your account",
-  ].join("\n");
+    hub ? `${activeHubName} v${hub.version}: ${onlineNodes.length} of ${nodes.length} ${nodes.length === 1 ? "machine" : "machines"} connected` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   if (auth && !auth.user) {
     return (
@@ -314,6 +317,19 @@ export function App() {
           </nav>
 
           <div className="nav-actions">
+            {/* Traffic is shown on every page, so it lives here. The hub itself is shown by the
+                switcher (app) or the address bar (website); only an unreachable hub needs a label. */}
+            {hub ? (
+              <div className="io-pair nav-io" aria-label="Total archive traffic" title={headerBandwidthTooltip}>
+                <span className="io-up">↑ {formatMbps(totalUpBps)}</span>
+                <span className="io-down">↓ {formatMbps(totalDownBps)}</span>
+              </div>
+            ) : (
+              <div className="status-pill" title={`Hub ${activeHubName} is unreachable`}>
+                <span className="dot offline" />
+                <span>{activeHubName} offline</span>
+              </div>
+            )}
             {auth?.user && (
               <UserSettingsFlyout
                 user={auth.user}
@@ -369,24 +385,6 @@ export function App() {
                   ? "Manage members, invite lineage, groups, audit logs, and Hub transfer & storage policies."
                   : "Mint and manage your invite keys for this Ourchive hub.")}
             </p>
-          </div>
-
-          <div className="head-metrics">
-            <div className="io-pair" aria-label="Total archive traffic" title={headerBandwidthTooltip}>
-              <span className="io-up">↑ {formatMbps(totalUpBps)}</span>
-              <span className="io-down">↓ {formatMbps(totalDownBps)}</span>
-            </div>
-            <div
-              className="status-pill"
-              title={
-                hub
-                  ? `Active Hub: ${activeHubName} (v${hub.version}) — ${onlineNodes.length} of ${nodes.length} ${nodes.length === 1 ? "machine" : "machines"} connected`
-                  : `Hub ${activeHubName} is unreachable`
-              }
-            >
-              <span className={`dot ${hub ? "" : "offline"}`} />
-              <span>{hub ? `${activeHubName} connected (${hub.version})` : `${activeHubName} offline`}</span>
-            </div>
           </div>
         </div>
 

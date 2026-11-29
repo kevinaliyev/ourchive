@@ -260,10 +260,11 @@ button, input, select {
   flex-wrap: wrap;
 }
 
-.head-metrics {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
+/* Traffic in the top bar: drop it before it crowds the nav tabs. */
+@media (max-width: 960px) {
+  .nav-io {
+    display: none;
+  }
 }
 
 .page-title {
