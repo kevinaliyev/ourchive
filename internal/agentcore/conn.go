@@ -95,7 +95,8 @@ func connectAndServe(
 		return vfs.ConfigSnapshot{
 			Paused:        cfg.Paused,
 			ReadOnly:      cfg.ReadOnly,
-			UploadCapMbps: cfg.UploadCapMbps,
+			// This hub's share of the device-wide cap, if one is set.
+			UploadCapMbps: effectiveUploadCap(cfg.HubURL, cfg.UploadCapMbps),
 			Mounts:        mountsCopy,
 		}
 	}, meter)
@@ -115,6 +116,10 @@ func connectAndServe(
 	defer httpSrv.Close()
 
 	log.Printf("connected to hub %s as %q (%s)", cfg.HubURL, cfg.DisplayName, cfg.NodeID)
+	cfgMu.RLock()
+	joinCapPlan(cfg.HubURL, cfg.UploadCapMbps)
+	cfgMu.RUnlock()
+	defer leaveCapPlan(cfg.HubURL)
 
 	var sendMu sync.Mutex
 	enc := json.NewEncoder(ctrlStream)
@@ -186,6 +191,7 @@ func connectAndServe(
 			cfgMu.Lock()
 			cfg.Paused = env.Config.Paused
 			cfg.UploadCapMbps = env.Config.UploadCapMbps
+			setHubCap(cfg.HubURL, cfg.UploadCapMbps)
 			cfg.AllowGroupCompute = env.Config.AllowGroupCompute
 			cfg.Mounts = validateMounts(env.Config.Mounts, cfg.AllowedBaseDirs, currentApprovals(cfgPath))
 			_ = SaveConfig(cfgPath, cfg)

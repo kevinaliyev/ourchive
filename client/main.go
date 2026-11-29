@@ -104,6 +104,10 @@ func main() {
 		fatalf("could not load the app's saved state: %v", err)
 	}
 
+	// The device-wide upload cap (hosts.upload_cap_mbps) is split across the hubs this computer
+	// is serving; it's read on each transfer, so a change applies to the next one.
+	agentcore.SetDeviceUploadCap(func() int { return core.Preferences().UploadCap() })
+
 	notifier := notifications.New()
 	app := application.New(application.Options{
 		Name:        "Ourchive",

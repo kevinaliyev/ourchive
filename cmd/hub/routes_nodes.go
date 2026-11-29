@@ -200,6 +200,13 @@ func (h *hubApp) registerNodeRoutes(appMux *http.ServeMux) {
 					continue
 				}
 				m.Access = acc.Level
+				// Where a folder lives on its owner's disk (and messages that name it) is the
+				// owner's business; other members, admins included, see the share's name only.
+				m.LocalPath = ""
+				m.HealthDetail = ""
+				if m.Rejected {
+					m.RejectMsg = "Unavailable on its machine"
+				}
 				visibleMounts = append(visibleMounts, m)
 			}
 			n.Mounts = visibleMounts

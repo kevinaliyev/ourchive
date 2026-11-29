@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ourchive/ourchive/internal/auth"
 )
 
 func TestBlockedCrossOrigin(t *testing.T) {
@@ -70,5 +74,39 @@ func TestFirstRunSetupNeedsTheCode(t *testing.T) {
 	}
 	if c := newSetupCode(); len(c) != 11 || c[5] != '-' {
 		t.Fatalf("setup code %q", c)
+	}
+}
+
+func TestLocalPathsOnlyForOwners(t *testing.T) {
+	ctx := context.Background()
+	app, h := setupTestHub(t)
+	owner, err := app.authSvc.SetupHostAdmin(ctx, "owner@example.com", "", "Owner", "password1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := app.authSvc.CreateUser(ctx, "other@example.com", "Other", "password1234", auth.RoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := app.store.DB.ExecContext(ctx, `INSERT INTO nodes (id, owner_id, display_name, public_key, status, os, arch, paused, upload_cap_mbps, allow_group_compute, capabilities_json, last_seen_at, created_at) VALUES ('n1', ?, 'pc', 'x', 'offline', 'windows', 'amd64', 0, 0, 0, '{}', ?, ?)`, owner.ID, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.store.DB.ExecContext(ctx, `INSERT INTO mounts (id, node_id, name, local_path, enabled, created_at) VALUES ('m1', 'n1', 'Photos', 'C:\Users\owner\Private\Photos', 1, ?)`, now); err != nil {
+		t.Fatal(err)
+	}
+	list := func(userID string) string {
+		sid, _, _ := app.authSvc.CreateSession(ctx, userID, time.Hour)
+		r := httptest.NewRequest("GET", "/api/nodes", nil)
+		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sid})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	if body := list(other.ID); strings.Contains(body, `Private`) || !strings.Contains(body, `"Photos"`) {
+		t.Fatalf("another member's view: %s", body)
+	}
+	if body := list(owner.ID); !strings.Contains(body, `Private`) {
+		t.Fatalf("the owner lost their own path: %s", body)
 	}
 }

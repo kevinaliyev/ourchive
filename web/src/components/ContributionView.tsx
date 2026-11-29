@@ -24,14 +24,22 @@ interface ContributionViewProps {
   onRefresh: () => Promise<void>;
 }
 
-/** hosts.missing_grace's default (design §6); the app's preferences can't override it here yet. */
+/** hosts.missing_grace's default (design §6). */
 const MISSING_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Reads hosts.missing_grace ("7d", "12h", "30m") as prefs.ParseGrace does; the default otherwise. */
+function graceMs(raw?: string): number {
+  const m = /^(\d+)\s*([dhm])$/.exec((raw ?? "").trim());
+  if (!m) return MISSING_GRACE_MS;
+  const unit = { d: 86_400_000, h: 3_600_000, m: 60_000 }[m[2] as "d" | "h" | "m"];
+  return Number(m[1]) * unit;
+}
+
 /** Whether removing a share may be proposed: missing or unavailable for at least the grace. */
-function pastMissingGrace(m: FolderMount): boolean {
+function pastMissingGrace(m: FolderMount, grace: number): boolean {
   if (m.health !== "missing" && m.health !== "unavailable") return false;
   const since = m.health_since ? Date.parse(m.health_since) : NaN;
-  return Number.isFinite(since) && Date.now() - since >= MISSING_GRACE_MS;
+  return Number.isFinite(since) && Date.now() - since >= grace;
 }
 
 export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
@@ -42,6 +50,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   // In the app: the hub address this computer's agent uses for a machine, when that machine is
   // this computer (so the app can approve its folders). Null on the website.
   const clientState = useClientState();
+  const grace = graceMs(clientState?.preferences?.missing_grace);
   const localHubUrl = (nodeId: string) => clientState?.agent?.find((a) => a.node_id === nodeId)?.hub_url;
   const openOtherMachine = () => {
     setEnrollResult(null);
@@ -595,7 +604,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                                   {mountHealthLabel[m.health] ?? m.health}
                                 </span>
                               )}
-                              {isClient && node.is_owner && pastMissingGrace(m) && (
+                              {isClient && node.is_owner && pastMissingGrace(m, grace) && (
                                 <button type="button" className="btn btn-sm" onClick={() => void handleRemoveMissing(node.id, m)}>
                                   Remove share…
                                 </button>

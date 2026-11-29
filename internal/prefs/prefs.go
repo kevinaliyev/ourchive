@@ -33,10 +33,22 @@ type Preferences struct {
 	KeepUnlocked string `json:"keep_unlocked"`
 	// MissingGrace is how long before removing a missing folder is even proposed, e.g. "7d".
 	MissingGrace string `json:"missing_grace"`
+	// UploadCapMbps caps this device's uploads across all hubs (design §12), split between the
+	// hubs it's serving; "0" is no cap.
+	UploadCapMbps string `json:"upload_cap_mbps"`
+}
+
+// UploadCap returns UploadCapMbps as a number (0 when unset or invalid).
+func (p Preferences) UploadCap() int {
+	n, err := strconv.Atoi(strings.TrimSpace(p.UploadCapMbps))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 // Defaults are used for anything missing or invalid in the file.
-var Defaults = Preferences{JoinIdentity: "ask", IdentityLocation: "device", KeepUnlocked: "ask", MissingGrace: "7d"}
+var Defaults = Preferences{JoinIdentity: "ask", IdentityLocation: "device", KeepUnlocked: "ask", MissingGrace: "7d", UploadCapMbps: "0"}
 
 // Keys, as section.key, in file order.
 const (
@@ -44,9 +56,10 @@ const (
 	KeyIdentityLocation = "identity.location"
 	KeyKeepUnlocked     = "security.keep_unlocked"
 	KeyMissingGrace     = "hosts.missing_grace"
+	KeyUploadCap        = "hosts.upload_cap_mbps"
 )
 
-var keyOrder = []string{KeyJoinIdentity, KeyIdentityLocation, KeyKeepUnlocked, KeyMissingGrace}
+var keyOrder = []string{KeyJoinIdentity, KeyIdentityLocation, KeyKeepUnlocked, KeyMissingGrace, KeyUploadCap}
 
 var choices = map[string][]string{
 	KeyJoinIdentity:     {"ask", "profile", "separate"},
@@ -59,6 +72,7 @@ var comments = map[string]string{
 	KeyIdentityLocation: "device | offline   (per device)",
 	KeyKeepUnlocked:     "ask | yes | no     (per device; \"ask\" until answered)",
 	KeyMissingGrace:     "how long before a removal is even proposed",
+	KeyUploadCap:        "this device's upload cap in Mbps, split across hubs (0 = none)",
 }
 
 const fileHeader = `# Ourchive preferences. The app keeps this file and its own settings in step:
@@ -95,6 +109,12 @@ func Validate(key, value string) error {
 		}
 		return nil
 	}
+	if key == KeyUploadCap {
+		if n, err := strconv.Atoi(strings.TrimSpace(value)); err != nil || n < 0 || n > 100_000 {
+			return fmt.Errorf("%s must be a whole number of Mbps (0 for no cap)", KeyUploadCap)
+		}
+		return nil
+	}
 	return fmt.Errorf("unknown preference %q", key)
 }
 
@@ -125,6 +145,8 @@ func (p *Preferences) field(key string) *string {
 		return &p.KeepUnlocked
 	case KeyMissingGrace:
 		return &p.MissingGrace
+	case KeyUploadCap:
+		return &p.UploadCapMbps
 	}
 	return nil
 }

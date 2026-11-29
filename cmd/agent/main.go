@@ -21,6 +21,7 @@ import (
 	"github.com/ourchive/ourchive/internal/compute"
 	"github.com/ourchive/ourchive/internal/hostservice"
 	"github.com/ourchive/ourchive/internal/ipc"
+	"github.com/ourchive/ourchive/internal/prefs"
 	"github.com/ourchive/ourchive/internal/service"
 	"github.com/ourchive/ourchive/internal/updater"
 	"github.com/ourchive/ourchive/pkg/protocol"
@@ -334,6 +335,11 @@ func runDaemon(args []string) {
 		log.Printf("ourchive-agent %s starting (log file: %s)", updater.Version, logPath)
 	}
 	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
+	// The same preferences.toml as the app: hosts.upload_cap_mbps caps this machine across hubs.
+	if ps, err := prefs.Open(prefs.DefaultPath(), log.Printf); err == nil {
+		go ps.Watch(context.Background(), 5*time.Second, func(prefs.Preferences) {})
+		agentcore.SetDeviceUploadCap(func() int { return ps.Get().UploadCap() })
+	}
 
 	var configPaths []string
 	if strings.TrimSpace(*cfgPath) != "" {

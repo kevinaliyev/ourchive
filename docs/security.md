@@ -63,6 +63,13 @@ Every sensitive action (auth events, invite creation/redemption, node enrollment
 
 ---
 
+## Local paths stay with the owner
+
+`/api/nodes` gives a machine's owner each share's local path. Everyone else, Host Admins
+included, gets the share's name, its access level and its health, with the path and any detail
+that names it removed. A folder that's missing or unavailable on its machine answers members with
+a plain message instead of the machine's own error.
+
 ## Disabling a member
 
 Host Admins can **disable** a member instead of deleting them. A disabled member's sessions end

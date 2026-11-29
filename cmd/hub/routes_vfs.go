@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -14,9 +15,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ourchive/ourchive/internal/audit"
 	"github.com/ourchive/ourchive/internal/auth"
+	"github.com/ourchive/ourchive/internal/db"
 	"github.com/ourchive/ourchive/internal/tunnel"
 	"github.com/ourchive/ourchive/internal/vfs"
 	"github.com/ourchive/ourchive/pkg/protocol"
@@ -61,6 +64,12 @@ func (h *hubApp) registerVFSRoutes(appMux *http.ServeMux) {
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
+			// A folder its machine reports missing or unavailable gets a plain answer (design §11)
+			// instead of the machine's own error, which may name local paths.
+			if msg, ok := mountHealthMessage(r.Context(), h.store, nodeID, mountID); ok {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "health": "unavailable"})
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(resp.StatusCode)
 			_, _ = io.Copy(w, resp.Body)
@@ -756,6 +765,27 @@ func thumbContentType(raw string) (string, bool) {
 	switch mt {
 	case "image/webp", "image/jpeg", "image/png", "image/gif", "image/avif":
 		return mt, true
+	}
+	return "", false
+}
+
+// mountHealthMessage describes a mount whose machine last reported it as not ok, for members
+// browsing it: true with a message when the status is unavailable, missing, replaced or moved.
+func mountHealthMessage(ctx context.Context, store *db.Store, nodeID, mountID string) (string, bool) {
+	var status, since string
+	err := store.DB.QueryRowContext(ctx, `SELECT COALESCE(status, ''), COALESCE(status_changed_at, '') FROM mounts WHERE id = ? AND node_id = ?`, mountID, nodeID).Scan(&status, &since)
+	if err != nil {
+		return "", false
+	}
+	when := ""
+	if t, err := time.Parse(time.RFC3339, since); err == nil {
+		when = " since " + t.Format("2 Jan 2006")
+	}
+	switch status {
+	case "unavailable":
+		return "This folder's drive is unavailable on its machine" + when + ". It comes back when the drive does.", true
+	case "missing", "replaced", "moved":
+		return "This folder is missing on its machine" + when + ". Its owner can fix or remove it.", true
 	}
 	return "", false
 }

@@ -74,6 +74,9 @@ func (c *Core) initIdentity() error {
 	return nil
 }
 
+// Preferences returns the current preferences (preferences.toml, or the defaults).
+func (c *Core) Preferences() prefs.Preferences { return c.preferences() }
+
 func (c *Core) preferences() prefs.Preferences {
 	if c.prefs == nil {
 		return prefs.Defaults
