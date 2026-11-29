@@ -658,6 +658,47 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
+	// "Remove from all my hubs": a device has a different key on each hub, so it's found by name
+	// and kind; the UI shows the matches, and only the matches it confirmed are removed.
+	type deviceQuery struct {
+		Name    string              `json:"name"`
+		Kind    string              `json:"kind"`
+		Pubkeys []ed25519.PublicKey `json:"pubkeys,omitempty"`
+	}
+	failedText := func(failed map[string]error) map[string]string {
+		out := map[string]string{}
+		for id, err := range failed {
+			out[id] = err.Error()
+		}
+		return out
+	}
+	mux.HandleFunc("POST /_client/devices/find", need(func(w http.ResponseWriter, r *http.Request) {
+		var req deviceQuery
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		matches, failed := c.ident.FindDeviceEverywhere(r.Context(), req.Name, req.Kind)
+		writeJSON(w, http.StatusOK, map[string]any{"matches": matches, "failed": failedText(failed)})
+	}))
+	mux.HandleFunc("POST /_client/devices/remove-everywhere", need(func(w http.ResponseWriter, r *http.Request) {
+		var req deviceQuery
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		matches, _ := c.ident.FindDeviceEverywhere(r.Context(), req.Name, req.Kind)
+		var confirmed []clientidentity.DeviceMatch
+		for _, m := range matches {
+			for _, pk := range req.Pubkeys {
+				if m.Pubkey.Equal(pk) {
+					confirmed = append(confirmed, m)
+				}
+			}
+		}
+		failed := c.ident.RemoveDevices(r.Context(), confirmed)
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]any{"removed": len(confirmed) - len(failed), "failed": failedText(failed)})
+	}))
+
 	mux.HandleFunc("POST /_client/hubs/{id}/identity-sign-in", need(func(w http.ResponseWriter, r *http.Request) {
 		hub, ok := c.hubs.Get(r.PathValue("id"))
 		if !ok {

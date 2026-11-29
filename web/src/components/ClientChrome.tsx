@@ -914,6 +914,43 @@ export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; o
     }
   }
 
+  async function removeEverywhere(d: IdentityDevice) {
+    setBusy(d.pubkey);
+    setError(null);
+    try {
+      const found = await clientBridge.findDevice(d.name, d.kind);
+      if (found.matches.length === 0) {
+        setError(`No hub lists "${d.name}" any more.`);
+        return;
+      }
+      const hubs = found.matches.map((m) => m.hub_name || m.hub_id).join(", ");
+      const skipped = Object.keys(found.failed).length;
+      const message =
+        `Remove "${d.name || "unnamed"}" (${d.kind === "server" ? "server" : "app"}) from ${found.matches.length} hub${found.matches.length === 1 ? "" : "s"}: ${hubs}?
+
+` +
+        "Each hub knows a device by a different key, so these were matched by name; check the list is right. " +
+        "It's signed out everywhere listed, and a server stops sharing there. Nothing on it is deleted." +
+        (skipped ? `
+
+${skipped} hub${skipped === 1 ? "" : "s"} couldn't be checked and won't change.` : "");
+      if (!window.confirm(message)) return;
+      const res = await clientBridge.removeDeviceEverywhere(
+        d.name,
+        d.kind,
+        found.matches.map((m) => m.pubkey),
+      );
+      const failed = Object.keys(res.failed).length;
+      if (failed) setError(`Removed from ${res.removed} hub(s); ${failed} couldn't be updated. Try again later.`);
+      setDevices((list) => (list ? list.filter((x) => x.pubkey !== d.pubkey) : list));
+      onChanged();
+    } catch (err) {
+      setError(errorText(err, "Could not remove it"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section className="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: 10 }}>
       <strong>Your devices on {hub.name}</strong>
@@ -938,9 +975,22 @@ export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; o
                 <span className="field-hint mono">{d.fingerprint}</span>
               </span>
               {!d.this && (
-                <button type="button" className="btn btn-sm" disabled={busy === d.pubkey} onClick={() => void remove(d)}>
-                  {busy === d.pubkey ? "Removing…" : "Remove"}
-                </button>
+                <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                  <button type="button" className="btn btn-sm" disabled={busy === d.pubkey} onClick={() => void remove(d)}>
+                    {busy === d.pubkey ? "Removing…" : "Remove"}
+                  </button>
+                  {d.pubkey !== hostKey && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy === d.pubkey}
+                      title="Remove it from every hub your identity is on, for a lost or stolen device"
+                      onClick={() => void removeEverywhere(d)}
+                    >
+                      All hubs…
+                    </button>
+                  )}
+                </span>
               )}
             </li>
           ))}

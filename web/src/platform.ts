@@ -259,6 +259,14 @@ export const clientBridge = {
   listDevices: (id: string) => bridge<{ devices: IdentityDevice[] }>(`/_client/hubs/${encodeURIComponent(id)}/devices`),
   removeDevice: (id: string, pubkey: string) =>
     post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/devices/remove`, { pubkey }),
+  /** A device by name on every hub (its key differs per hub), and removing the confirmed matches. */
+  findDevice: (name: string, kind: string) =>
+    post<{ matches: { hub_id: string; hub_name: string; pubkey: string }[]; failed: Record<string, string> }>("/_client/devices/find", {
+      name,
+      kind,
+    }),
+  removeDeviceEverywhere: (name: string, kind: string, pubkeys: string[]) =>
+    post<{ removed: number; failed: Record<string, string> }>("/_client/devices/remove-everywhere", { name, kind, pubkeys }),
   identitySignIn: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/identity-sign-in`),
   /** Approve a folder a hub asked this computer to share (hubs can only ask). */
   approveFolder: (hubUrl: string, path: string) => post<{ ok: boolean }>("/_client/agent/approve-folder", { hub_url: hubUrl, path }),
