@@ -22,27 +22,21 @@ type DeviceView struct {
 // ErrRemoveThisDevice refuses removing the device that is doing the removing.
 var ErrRemoveThisDevice = errors.New("this is the device you're using; remove it from another device")
 
-// Devices lists the device list this identity last sent to hubID.
-func (m *Manager) Devices(hubID string) ([]DeviceView, error) {
+// Devices lists this identity's device list on hubID: the hub's copy when it's newer than this
+// device's, so every device shows the same list.
+func (m *Manager) Devices(ctx context.Context, hubID string) ([]DeviceView, error) {
 	_, dev, err := m.keys(hubID)
 	if err != nil {
 		return nil, err
 	}
 	self := dev.Public().(ed25519.PublicKey)
-	m.mu.Lock()
-	if m.id == nil { // locked since keys() above
-		m.mu.Unlock()
-		return nil, ErrLocked
-	}
-	signed, ok := m.id.Rosters[hubID]
-	m.mu.Unlock()
-	out := []DeviceView{}
-	if !ok {
-		return out, nil
-	}
-	r, err := identity.VerifyRoster(signed, hubID)
+	r, err := m.currentRoster(ctx, hubID)
 	if err != nil {
 		return nil, err
+	}
+	out := []DeviceView{}
+	if r == nil {
+		return out, nil
 	}
 	for _, d := range r.Devices {
 		out = append(out, DeviceView{
@@ -74,16 +68,10 @@ func (m *Manager) CertifyHost(ctx context.Context, hubID string, pub ed25519.Pub
 	if err != nil {
 		return identity.Signed{}, err
 	}
-	m.mu.Lock()
-	if m.id == nil {
-		m.mu.Unlock()
-		return identity.Signed{}, ErrLocked
+	prev, err := m.currentRoster(ctx, hubID)
+	if err != nil {
+		return identity.Signed{}, err
 	}
-	var prev *identity.Roster
-	if signed, ok := m.id.Rosters[hubID]; ok {
-		prev, _ = identity.VerifyRoster(signed, hubID)
-	}
-	m.mu.Unlock()
 	if prev != nil {
 		for _, d := range prev.Devices {
 			if d.Pubkey.Equal(pub) && d.Kind == identity.KindServer {
@@ -122,19 +110,12 @@ func (m *Manager) RemoveDevice(ctx context.Context, hubID string, pubkey ed25519
 	if dev.Public().(ed25519.PublicKey).Equal(pubkey) {
 		return ErrRemoveThisDevice
 	}
-	m.mu.Lock()
-	if m.id == nil { // locked since keys() above
-		m.mu.Unlock()
-		return ErrLocked
-	}
-	signed, ok := m.id.Rosters[hubID]
-	m.mu.Unlock()
-	if !ok {
-		return errors.New("this hub has no device list from this identity yet")
-	}
-	prev, err := identity.VerifyRoster(signed, hubID)
+	prev, err := m.currentRoster(ctx, hubID)
 	if err != nil {
 		return err
+	}
+	if prev == nil {
+		return errors.New("this hub has no device list from this identity yet")
 	}
 	version := uint64(m.now().Unix())
 	if prev.Version >= version {

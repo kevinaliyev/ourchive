@@ -135,10 +135,40 @@ func (c *Core) afterUnlock() {
 		}
 		if member {
 			c.identitySignInAsync(h)
+		} else {
+			c.recognizeAsync(h)
 		}
 	}
 	c.linkHostsAsync()
 	c.changed()
+}
+
+// recognizeAsync checks whether the unlocked identity already has an account on hub (one it
+// lost track of, after a restore from the phrase) and, if so, marks the hub and signs in.
+func (c *Core) recognizeAsync(hub Hub) {
+	if c.ident == nil || !c.ident.Unlocked() {
+		return
+	}
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		ok, err := c.ident.Recognize(c.ctx, hub.URL)
+		if err != nil {
+			log.Printf("identity: checking %s for your account: %v", hub.URL, err)
+			return
+		}
+		if !ok {
+			return
+		}
+		_ = c.hubs.SetIdentity(hub.ID, true)
+		c.changed()
+		if _, has := c.hubs.Session(hub.ID); has {
+			return
+		}
+		if err := c.identitySignIn(c.ctx, hub); err != nil {
+			log.Printf("identity sign-in to %s: %v", hub.URL, err)
+		}
+	}()
 }
 
 // identitySignInAsync opens a session for hub with this device's key.
@@ -602,7 +632,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		list, err := c.ident.Devices(hubID)
+		list, err := c.ident.Devices(r.Context(), hubID)
 		if err != nil {
 			writeJSONError(w, identityStatus(err), err.Error())
 			return

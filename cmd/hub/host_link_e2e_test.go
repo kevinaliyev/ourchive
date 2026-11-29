@@ -123,7 +123,7 @@ func TestTokenHostsMoveToKeySignIn(t *testing.T) {
 	if code, body := tunnelAnswer(t, srv.URL, songbird); code == http.StatusUnauthorized {
 		t.Fatalf("tunnel refused the linked machine: %s", body)
 	}
-	devs, err := m.Devices(sess.HubID)
+	devs, err := m.Devices(ctx, sess.HubID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestTokenHostsMoveToKeySignIn(t *testing.T) {
 	if link(songbird) {
 		t.Fatal("a removed host was certified again")
 	}
-	if devs, _ := m.Devices(sess.HubID); len(devs) != 1 {
+	if devs, _ := m.Devices(ctx, sess.HubID); len(devs) != 1 {
 		t.Fatalf("devices after removal: %+v", devs)
 	}
 

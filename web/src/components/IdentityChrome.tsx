@@ -644,8 +644,8 @@ function RestorePhraseForm({ onCancel, onDone }: { onCancel: () => void; onDone:
     <form className="form-stack" onSubmit={(e) => void submit(e)} aria-label="Restore from your recovery phrase">
       <StepHeading>Restore from your 24 words</StepHeading>
       <div className="alert-warning" role="note">
-        The words bring back your keys but not your list of hubs or devices. Add your hubs again afterwards; on each,
-        this device will be your only device until you add the others again.
+        The words bring back your keys but not your list of hubs. Add your hubs again afterwards: the app finds your
+        account on each and signs you in, and your other devices and servers stay on it.
       </div>
       <div className="field">
         <label htmlFor="restore-phrase">Recovery phrase</label>

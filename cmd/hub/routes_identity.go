@@ -140,6 +140,22 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"version": roster.Version})
 	}))
 
+	// A device reads its account's newest device list before building a new one (a restored
+	// device isn't on it yet, so this takes the account key's signature, not a session). It's
+	// cheap and the app calls it often (Your devices), so it isn't on the sign-in rate limit.
+	appMux.HandleFunc("POST /api/identity/roster/latest", func(w http.ResponseWriter, r *http.Request) {
+		var req hubidentity.RosterRequest
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		signed, err := idSvc.LatestRoster(r.Context(), req)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"roster": signed})
+	})
+
 	// --- Server pairing ("Add a server", design §9) ---
 
 	// A headless server starts pairing with its device key for this hub; no account needed.

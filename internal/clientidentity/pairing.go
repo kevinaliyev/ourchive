@@ -53,12 +53,10 @@ func (m *Manager) PairServer(ctx context.Context, hubID, code, sessionToken stri
 	if err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
-	var prev *identity.Roster
-	if signed, ok := m.id.Rosters[hubID]; ok {
-		prev, _ = identity.VerifyRoster(signed, hubID)
+	prev, err := m.currentRoster(ctx, hubID)
+	if err != nil {
+		return nil, err
 	}
-	m.mu.Unlock()
 	roster, err := m.rosterWith(hubID, acct, prev, identity.RosterDevice{Pubkey: p.DevicePubkey, Kind: identity.KindServer, Name: p.Name})
 	if err != nil {
 		return nil, err

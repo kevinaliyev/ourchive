@@ -323,12 +323,10 @@ func (m *Manager) PushRoster(ctx context.Context, hubID string) error {
 	if err != nil {
 		return err
 	}
-	m.mu.Lock()
-	var prev *identity.Roster
-	if signed, ok := m.id.Rosters[hubID]; ok {
-		prev, _ = identity.VerifyRoster(signed, hubID)
+	prev, err := m.currentRoster(ctx, hubID)
+	if err != nil {
+		return err
 	}
-	m.mu.Unlock()
 	_, roster, err := m.bundle(hubID, acct, dev, prev)
 	if err != nil {
 		return err

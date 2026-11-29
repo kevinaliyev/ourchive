@@ -74,6 +74,9 @@ func (c *Core) bridgeMux() http.Handler {
 		}
 		c.clearSuggestion(norm)
 		c.changed()
+		// After a restore from the phrase the identity doesn't know its hubs; adding one back
+		// finds the account there and signs in with the key.
+		c.recognizeAsync(hub)
 		writeJSON(w, http.StatusCreated, hub)
 	}))
 

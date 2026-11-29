@@ -132,7 +132,7 @@ func TestServerPairsWithoutAToken(t *testing.T) {
 
 	// The app's Devices list shows itself and the server; removing the server drops it from the
 	// device list, and the tunnel refuses it from then on. The app can't remove itself.
-	devs, err := m.Devices(sess.HubID)
+	devs, err := m.Devices(ctx, sess.HubID)
 	if err != nil || len(devs) != 2 {
 		t.Fatalf("Devices: %+v, %v", devs, err)
 	}
@@ -156,7 +156,7 @@ func TestServerPairsWithoutAToken(t *testing.T) {
 	if code, body := tunnelAuth(); code != http.StatusUnauthorized || body != "device revoked" {
 		t.Fatalf("tunnel after removing the server: %d %q, want 401 device revoked", code, body)
 	}
-	if devs, _ := m.Devices(sess.HubID); len(devs) != 1 || !devs[0].This {
+	if devs, _ := m.Devices(ctx, sess.HubID); len(devs) != 1 || !devs[0].This {
 		t.Fatalf("devices after removing: %+v", devs)
 	}
 	// The app's own device still signs in.

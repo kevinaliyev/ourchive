@@ -26,6 +26,7 @@ Use `go test . ./internal/...` there instead.
 | Reconnecting a machine | `internal/tunnel/reconnect_test.go`, `internal/agentcore/reconnect_test.go` | A reconnect token keeps the node, folders and settings; only the owner may reconnect; the old key is refused; a deleted machine is refused; the agent stops retrying on both and says why |
 | Tunnel errors | `internal/agentcore` | A hub that never answers gives "can't reach … no answer within …" without the signed URL; ordinary HTTP errors keep retrying |
 | Transport rules | `internal/hubaddr`, `internal/clientcore`, `internal/agentcore`, `cmd/hub/headers_test.go` | `http://` only for this computer, the `OURCHIVE_ALLOW_INSECURE_HUBS` override, enroll refusing plain http, HSTS only over https |
+| Device lists from the hub | `cmd/hub/roster_restore_e2e_test.go` | A phrase-restored device finds its account on a re-added hub, signs in, and joins the existing device list (the first device and a server stay); both devices list the same three; another identity isn't recognized; the fetch refuses another key, an old timestamp and an unknown account |
 | Folder approval | `internal/agentcore/approved_test.go`, `internal/clientcore` | A hub can't share an unapproved folder; folders a config already shared are approved once on upgrade; subfolders of approved folders pass, look-alike siblings don't; approvals are per hub; `--allow-dir` counts as approval and still limits; unapproved folders get no health marker; the app's approve route needs the bridge header and an enrolled hub |
 | Hardening | `internal/audit`, `cmd/hub/hardening_test.go`, `internal/tunnel/device_revoke_test.go` | Client addresses only from a trusted proxy, read from the right; same-site and cross-site API writes refused; thumbnails only as image types; a revoked device's live tunnel closed at once and its reconnect refused, a failing check only temporary (503) |
 | App backend | `internal/clientcore` | Hub proxy (a hub's own security policy is replaced by the sandbox), sessions, the bridge's header check, deep links, `ourchive://open?hub=` switching to or suggesting a hub |
@@ -86,6 +87,11 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 8. **Top bar.** On every page, the ↑/↓ traffic sits in the top bar next to your account menu; its tooltip names the hub, its version and how many machines are connected. The page header has no "<hub> connected" tag. Below 960 px wide the traffic hides. With the hub stopped, the top bar shows "<hub> offline".
 9. **Versions.** The bottom of the account menu shows "Hub v…" on the website, and "App v… · Hub v…" in the app (local builds say "dev build"). Run an app built with `-ldflags "-X main.version=v0.0.1"` against a dev hub: the menu says "Versions differ", and a dismissible notice names both versions.
 10. **First-run screen layout.** With no hubs added, "Connect to your archive" fits the 420×680 window without a scrollbar, and "Add hub" spans the full width.
+
+### Restoring from the recovery phrase
+
+1. On a second Windows user account, restore from the 24 words, then add the hub in the app. You're signed in without a password.
+2. Your devices, on both installs, lists both app installs and any paired server; the server stays connected.
 
 ### Folder approval
 

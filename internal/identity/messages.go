@@ -23,6 +23,9 @@ const (
 	// ActionNodeLink is signed by a machine's own key, certified as a server, to move an
 	// already-enrolled machine onto key sign-in: hub_id, node_id, unix seconds.
 	ActionNodeLink = "node-link"
+	// ActionRosterGet is signed by an account key to read its latest device list from a hub:
+	// hub_id, unix seconds.
+	ActionRosterGet = "roster-get"
 )
 
 // ActionMessage builds the exact bytes a key signs for one hub protocol

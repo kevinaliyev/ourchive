@@ -436,6 +436,47 @@ func (s *Service) PutRoster(ctx context.Context, signed identity.Signed) (*ident
 	return r, nil
 }
 
+// RosterRequest is the body of POST /api/identity/roster/latest.
+type RosterRequest struct {
+	AccountPubkey ed25519.PublicKey `json:"account_pubkey"`
+	Timestamp     int64             `json:"ts"`  // unix seconds
+	Sig           []byte            `json:"sig"` // account key over ActionMessage(roster-get, hub_id, ts)
+}
+
+// LatestRoster returns the newest device list the hub holds for an account key, so a device
+// (one just restored, say) builds on it instead of replacing it. The account key's signature is
+// the authority; nil means the hub has none for that key.
+func (s *Service) LatestRoster(ctx context.Context, req RosterRequest) (*identity.Signed, error) {
+	if len(req.AccountPubkey) != ed25519.PublicKeySize {
+		return nil, badRequest("account_pubkey is invalid")
+	}
+	ts := time.Unix(req.Timestamp, 0)
+	if d := s.now().Sub(ts); d > ClockSkew || d < -ClockSkew {
+		return nil, unauthorized("timestamp is too far from the hub's clock")
+	}
+	if err := identity.VerifyAction(req.AccountPubkey, req.Sig, identity.ActionRosterGet, s.hubID, strconv.FormatInt(req.Timestamp, 10)); err != nil {
+		return nil, unauthorized("signature is invalid")
+	}
+	key, err := activeKeyByPubkey(ctx, s.store.DB, req.AccountPubkey)
+	if err != nil {
+		return nil, err
+	}
+	var keyID string
+	var blob []byte
+	err = s.store.DB.QueryRowContext(ctx, `SELECT account_key_id, signed_blob FROM rosters WHERE user_id = ?`, key.UserID).Scan(&keyID, &blob)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && keyID != key.ID) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var signed identity.Signed
+	if err := json.Unmarshal(blob, &signed); err != nil {
+		return nil, err
+	}
+	return &signed, nil
+}
+
 // --- Move to a new identity (§8.7) ---
 
 // MoveRequest is the body of POST /api/identity/move. The bundle is signed by
