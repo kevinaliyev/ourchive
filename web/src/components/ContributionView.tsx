@@ -4,7 +4,7 @@
  */
 import { FormEvent, useState } from "react";
 import { Check, Copy, Cpu, FilePlus2, FolderOpen, FolderPlus, Lock, Microchip, Monitor, Plus, Shield, Trash2 } from "lucide-react";
-import { api, EnrollTokenResponse, FolderMount, formatMbps, MemberSummary, mountHealthLabel, NodeView, ShareAccessLevel, ShareUserRule } from "../api";
+import { api, EnrollTokenResponse, FolderMount, formatBytes, formatMbps, MemberSummary, mountHealthLabel, NodeView, ShareAccessLevel, ShareUserRule } from "../api";
 import { enrollDeepLink, isClient } from "../platform";
 import { AddServerDialog, DevicesCard, ThisComputerCard } from "./ClientChrome";
 import { GetApp } from "./GetApp";
@@ -384,6 +384,15 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                       <span className="io-up">↑ {formatMbps(node.traffic.upload_bps)}</span>
                       <span className="io-down">↓ {formatMbps(node.traffic.download_bps)}</span>
                     </div>
+                    {node.is_owner && node.usage && (
+                      <span
+                        className="usage-line mono"
+                        title={`Moved for this hub: today ↑ ${formatBytes(node.usage.today_up_bytes)} ↓ ${formatBytes(node.usage.today_down_bytes)}; last 30 days ↑ ${formatBytes(node.usage.month_up_bytes)} ↓ ${formatBytes(node.usage.month_down_bytes)}`}
+                      >
+                        Today {formatBytes(node.usage.today_up_bytes + node.usage.today_down_bytes)} · 30 days{" "}
+                        {formatBytes(node.usage.month_up_bytes + node.usage.month_down_bytes)}
+                      </span>
+                    )}
                     {node.is_owner && (
                       <button
                         type="button"

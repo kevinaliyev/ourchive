@@ -71,6 +71,7 @@ type NodeView struct {
 	AllowGroupCompute bool                         `json:"allow_group_compute"`
 	Compute           protocol.ComputeCapabilities `json:"compute"`
 	Traffic           protocol.TrafficStats        `json:"traffic"`
+	Usage             *protocol.UsageReport        `json:"usage,omitempty"`
 	Mounts            []protocol.FolderMount       `json:"mounts"`
 	LastSeenAt        string                       `json:"last_seen_at,omitempty"`
 	CreatedAt         string                       `json:"created_at"`
@@ -666,6 +667,7 @@ func (b *Broker) ListNodesForUser(ctx context.Context, currentUser *auth.User) (
 			}
 			nv.Traffic = live.Traffic
 			nv.Traffic.UploadCapMbps = nv.UploadCapMbps
+			nv.Usage = live.Usage
 			if live.Compute.CPUCores > 0 {
 				nv.Compute = live.Compute
 			}

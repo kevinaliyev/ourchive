@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"path/filepath"
 	"sync"
 
 	"github.com/ourchive/ourchive/internal/agentcore"
@@ -43,6 +44,7 @@ func startContributor() *contributor {
 		log.Print(note)
 		return &contributor{note: note}
 	}
+	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
 	runner := agentcore.New(agentcore.Options{MaxRetries: 5})
 	return &contributor{
 		agent:  runner,

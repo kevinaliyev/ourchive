@@ -2508,6 +2508,12 @@ input[type="checkbox"][switch]:focus-visible {
   border-top: 0;
 }
 
+.usage-line {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .versions-line {
   display: flex;
   flex-wrap: wrap;

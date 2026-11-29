@@ -326,6 +326,7 @@ func runDaemon(args []string) {
 	} else {
 		log.Printf("ourchive-agent %s starting (log file: %s)", updater.Version, logPath)
 	}
+	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
 
 	var configPaths []string
 	if strings.TrimSpace(*cfgPath) != "" {

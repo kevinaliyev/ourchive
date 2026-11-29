@@ -38,8 +38,11 @@ func NewTrafficMeter() *TrafficMeter {
 	return &TrafficMeter{lastSample: time.Now()}
 }
 
-func (m *TrafficMeter) AddUpload(n int64)   { m.upBytes.Add(n) }
-func (m *TrafficMeter) AddDownload(n int64) { m.downBytes.Add(n) }
+func (m *TrafficMeter) AddUpload(n int64) { m.upBytes.Add(n) }
+
+// Totals returns the running byte counts since the meter was made.
+func (m *TrafficMeter) Totals() (up, down int64) { return m.upBytes.Load(), m.downBytes.Load() }
+func (m *TrafficMeter) AddDownload(n int64)      { m.downBytes.Add(n) }
 
 // Sample returns the recent bytes/sec throughput for upload and download.
 func (m *TrafficMeter) Sample() (upBps, downBps int64) {

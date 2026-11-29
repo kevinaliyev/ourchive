@@ -125,6 +125,13 @@ export interface FolderMount {
   health_detail?: string;
 }
 
+export interface UsageReport {
+  today_up_bytes: number;
+  today_down_bytes: number;
+  month_up_bytes: number;
+  month_down_bytes: number;
+}
+
 /** Short labels for a mount's host-health status (design §11). */
 export const mountHealthLabel: Record<string, string> = {
   unavailable: "Drive unavailable",
@@ -181,6 +188,8 @@ export interface NodeView {
   allow_group_compute: boolean;
   compute: ComputeCapabilities;
   traffic: TrafficStats;
+  /** Bytes this machine moved for this hub, as it last reported (phase 7). */
+  usage?: UsageReport;
   mounts: FolderMount[];
   last_seen_at?: string;
   created_at: string;

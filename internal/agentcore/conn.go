@@ -94,11 +94,13 @@ func connectAndServe(
 
 	var sendMu sync.Mutex
 	enc := json.NewEncoder(ctrlStream)
+	tracker := &usageTracker{hub: cfg.HubURL}
 	sendManifest := func(msgType protocol.ControlMsgType) error {
 		upBps, downBps := meter.Sample()
 		cfgMu.RLock()
 		manifest := buildManifest(cfg, computeCaps, upBps, downBps)
 		cfgMu.RUnlock()
+		manifest.Usage = tracker.record(meter)
 
 		sendMu.Lock()
 		defer sendMu.Unlock()

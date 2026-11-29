@@ -60,7 +60,18 @@ type NodeManifest struct {
 	Mounts      []FolderMount       `json:"mounts"`
 	Compute     ComputeCapabilities `json:"compute"`
 	Traffic     TrafficStats        `json:"traffic"`
-	UpdatedAt   time.Time           `json:"updated_at"`
+	// Usage is this machine's traffic for this hub, in bytes (phase 7). Nil from older agents.
+	Usage     *UsageReport `json:"usage,omitempty"`
+	UpdatedAt time.Time    `json:"updated_at"`
+}
+
+// UsageReport is a machine's traffic totals for one hub: today (UTC) and the last 30 days.
+// "Up" is what the machine served, "down" what it received.
+type UsageReport struct {
+	TodayUpBytes   int64 `json:"today_up_bytes"`
+	TodayDownBytes int64 `json:"today_down_bytes"`
+	MonthUpBytes   int64 `json:"month_up_bytes"`
+	MonthDownBytes int64 `json:"month_down_bytes"`
 }
 
 // NodeConfigUpdate is pushed from the Hub to a connected Agent whenever the

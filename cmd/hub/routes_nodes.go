@@ -227,8 +227,13 @@ func (h *hubApp) registerNodeRoutes(appMux *http.ServeMux) {
 			UploadBps     int64  `json:"upload_bps"`
 			DownloadBps   int64  `json:"download_bps"`
 			UploadCapMbps int    `json:"upload_cap_mbps"`
+			// Usage is what the machine last reported (today and 30 days); nil while it's offline
+			// or runs an agent from before phase 7.
+			Usage *protocol.UsageReport `json:"usage"`
 		}
 		hosts := []hostUsage{}
+		var totals protocol.UsageReport
+		reported := false
 		for _, n := range nodes {
 			if !n.IsOwner {
 				continue
@@ -236,9 +241,21 @@ func (h *hubApp) registerNodeRoutes(appMux *http.ServeMux) {
 			hosts = append(hosts, hostUsage{
 				NodeID: n.ID, DisplayName: n.DisplayName, Status: string(n.Status),
 				UploadBps: n.Traffic.UploadBps, DownloadBps: n.Traffic.DownloadBps, UploadCapMbps: n.UploadCapMbps,
+				Usage: n.Usage,
 			})
+			if n.Usage != nil {
+				reported = true
+				totals.TodayUpBytes += n.Usage.TodayUpBytes
+				totals.TodayDownBytes += n.Usage.TodayDownBytes
+				totals.MonthUpBytes += n.Usage.MonthUpBytes
+				totals.MonthDownBytes += n.Usage.MonthDownBytes
+			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts, "totals": nil})
+		var sum any
+		if reported {
+			sum = totals
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts, "totals": sum})
 	}))
 
 	appMux.HandleFunc("POST /api/nodes/enroll-token", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {

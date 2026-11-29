@@ -29,7 +29,7 @@ Use `go test . ./internal/...` there instead.
 | App backend | `internal/clientcore` | Hub proxy, sessions, the bridge's header check, deep links, `ourchive://open?hub=` switching to or suggesting a hub |
 | Local service socket | `internal/ipc`, `internal/hostservice` | Calls, errors, pushed events, refusing a second service, replacing a stale socket, status/retry/subscribe over the socket |
 | Host health | `internal/hosthealth`, `internal/agentcore/health_test.go`, `internal/tunnel/health_test.go` | Every status (ok, unavailable, missing, replaced, changed), markers, the grace rule, the event log, reading a real volume ID. The agent marks a healthy folder once (never when read-only) and reports the status in its manifest; the hub stores it, keeps "since" across repeats and ignores unknown values |
-| Usage | `internal/usage`, `cmd/hub/usage_routes_test.go` | Per-hub, per-day totals with save and reload; splitting a device cap; "my hosts" lists only your own machines |
+| Usage | `internal/usage`, `internal/agentcore/usage_test.go`, `cmd/hub/usage_routes_test.go` | Per-hub, per-day totals with save and reload; splitting a device cap; "my hosts" lists only your own machines. The agent counts each byte once per manifest, per hub, and the saved file reloads |
 | Agent engine | `internal/agentcore` | Enrollment, the tunnel, reconnecting after the hub drops it, parking after max retries, the instance lock on Windows |
 | Desktop tray | `client/internal/trayui` | Status icons and tooltip text, including refused machines |
 
@@ -94,6 +94,12 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 5. On a read-only machine (`--read-only`), no marker is written, but statuses still show.
 
 Nothing is removed in any of these cases. The actions (confirm removal, relink, accept change) come with the Host health page.
+
+### Usage
+
+1. Download a large file from one of your machines in Explorer. Within about 10 seconds, that machine's card in Contribution shows "Today …" growing, and the tooltip splits it into up and down.
+2. Quit and restart the app (or `ourchive-agent run`). The numbers carry on from where they were, because `~/.config/ourchive/usage.json` is saved at most once a minute, so up to a minute can be lost.
+3. `GET /api/me/hosts/usage` while signed in lists your machines with `usage`, plus summed `totals`.
 
 ### Command-line agent
 
