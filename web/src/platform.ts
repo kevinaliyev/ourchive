@@ -149,6 +149,20 @@ export function getClientState(): ClientState | null {
 }
 
 /** React hook: re-renders on every client state change. Always null in the web build. */
+/** "v1.2.3" for release versions, "dev build" for local builds, "unknown" when missing. */
+export function formatVersion(v?: string): string {
+  const s = (v ?? "").trim();
+  if (!s) return "unknown";
+  if (s === "dev") return "dev build";
+  return s.startsWith("v") ? s : `v${s}`;
+}
+
+/** Whether the app and hub versions match (ignoring a leading "v"). */
+export function sameVersion(a?: string, b?: string): boolean {
+  const norm = (v?: string) => (v ?? "").trim().replace(/^v/, "");
+  return norm(a) === norm(b);
+}
+
 export function useClientState(): ClientState | null {
   return useSyncExternalStore(
     (onChange) => {

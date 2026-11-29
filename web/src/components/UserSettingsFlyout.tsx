@@ -13,11 +13,13 @@ import {
   syncAcceptedCredentials,
   syncCurrentUserDetails,
 } from "../passkeys";
-import { hubOrigin, isClient, openExternal } from "../platform";
+import { formatVersion, hubOrigin, isClient, openExternal, sameVersion, useClientState } from "../platform";
 import { ModalDialog } from "./ModalDialog";
 
 interface UserSettingsFlyoutProps {
   user: User;
+  /** The hub's version from /api/hub, when known. */
+  hubVersion?: string;
   scheme: "dark" | "light";
   onChangeScheme: (next: "dark" | "light") => void;
   btnMotion: boolean;
@@ -34,7 +36,10 @@ export function UserSettingsFlyout({
   onChangeBtnMotion,
   netConfig,
   onLogout,
+  hubVersion,
 }: UserSettingsFlyoutProps) {
+  const clientVersion = useClientState()?.client_version;
+  const versionsDiffer = isClient && !!clientVersion && !!hubVersion && !sameVersion(clientVersion, hubVersion);
   const [open, setOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -301,6 +306,12 @@ export function UserSettingsFlyout({
               <LogOut size={14} strokeWidth={1.6} />
               <span>Sign out</span>
             </button>
+            <p className="versions-line">
+              {isClient && <span>App {formatVersion(clientVersion)}</span>}
+              {isClient && <span aria-hidden="true">·</span>}
+              <span>Hub {formatVersion(hubVersion)}</span>
+              {versionsDiffer && <span className="versions-warn">Versions differ</span>}
+            </p>
           </div>
         </div>
       )}

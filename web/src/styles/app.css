@@ -2454,6 +2454,21 @@ input[type="checkbox"][switch]:focus-visible {
   border-top: 1px solid var(--border-hairline);
 }
 
+.versions-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.versions-warn {
+  color: var(--status-offline);
+}
+
 /* Sticky Announcements & Contextual Notification Stack */
 .sticky-banner-stack {
   position: sticky;

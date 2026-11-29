@@ -82,7 +82,8 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
    - With `OURCHIVE_ALLOW_INSECURE_HUBS=1` set before starting the app, it is allowed.
 7. **Icon.** At 100%, 125% and 150% display scaling, the title bar, taskbar and Alt+Tab show the Ourchive mark, crisp at small sizes.
 8. **Top bar.** On every page, the ↑/↓ traffic sits in the top bar next to your account menu; its tooltip names the hub, its version and how many machines are connected. The page header has no "<hub> connected" tag. Below 960 px wide the traffic hides. With the hub stopped, the top bar shows "<hub> offline".
-9. **First-run screen layout.** With no hubs added, "Connect to your archive" fits the 420×680 window without a scrollbar, and "Add hub" spans the full width.
+9. **Versions.** The bottom of the account menu shows "Hub v…" on the website, and "App v… · Hub v…" in the app (local builds say "dev build"). Run an app built with `-ldflags "-X main.version=v0.0.1"` against a dev hub: the menu says "Versions differ", and a dismissible notice names both versions.
+10. **First-run screen layout.** With no hubs added, "Connect to your archive" fits the 420×680 window without a scrollbar, and "Add hub" spans the full width.
 
 ### Command-line agent
 

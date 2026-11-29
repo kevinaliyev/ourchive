@@ -15,6 +15,8 @@ import {
   ClientState,
   activeClientHub,
   clientBridge,
+  formatVersion,
+  sameVersion,
   useClientState,
 } from "../platform";
 import { IdentityLayer, openIdentityPanel } from "./IdentityChrome";
@@ -706,6 +708,14 @@ export function useClientStickyMessages(onGoToContribution?: () => void): Sticky
     const hub: ClientHub | undefined = st.hubs.find((h) => h.id === st.active_hub_id);
     if (hub?.info?.reachable && !hub.info.compatible && hub.info.error) {
       out.push({ id: `client-compat-${hub.id}`, kind: "warning", title: "Version mismatch", body: hub.info.error, dismissible: true });
+    } else if (hub?.info?.compatible && hub.info.version && st.client_version && !sameVersion(hub.info.version, st.client_version)) {
+      out.push({
+        id: `client-version-${hub.id}-${hub.info.version}-${st.client_version}`,
+        kind: "notice",
+        title: "App and hub versions differ",
+        body: `This app is ${formatVersion(st.client_version)} and ${hub.name} runs ${formatVersion(hub.info.version)}. They still work together; update whichever is older so they match.`,
+        dismissible: true,
+      });
     }
     if (st.identity?.state === "locked" && st.hubs.some((h) => h.identity_linked && !h.signed_in)) {
       out.push({

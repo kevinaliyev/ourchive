@@ -339,6 +339,7 @@ export function App() {
                 onChangeBtnMotion={setBtnMotion}
                 netConfig={netConfig}
                 onLogout={handleLogout}
+                hubVersion={hub?.version}
               />
             )}
           </div>
