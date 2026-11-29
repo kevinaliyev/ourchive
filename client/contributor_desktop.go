@@ -10,6 +10,8 @@ import (
 
 	"github.com/ourchive/ourchive/internal/agentcore"
 	"github.com/ourchive/ourchive/internal/clientcore"
+	"github.com/ourchive/ourchive/internal/hostservice"
+	"github.com/ourchive/ourchive/internal/ipc"
 )
 
 const isMobile = false
@@ -72,6 +74,20 @@ func (c *contributor) run(ctx context.Context) {
 		defer close(c.done)
 		_ = c.runner.Run(ctx)
 	}()
+
+	// Serve the local service socket while this app holds the agent lock, so
+	// `ourchive-agent status` works whichever of the two is contributing.
+	if l, err := ipc.Listen(ipc.DefaultSocketPath()); err != nil {
+		log.Printf("local service socket unavailable: %v", err)
+	} else {
+		srv := ipc.NewServer("ourchive-app", version)
+		hostservice.Register(srv, c.runner)
+		go func() {
+			if err := srv.Serve(ctx, l); err != nil {
+				log.Printf("local service socket stopped: %v", err)
+			}
+		}()
+	}
 }
 
 // stop disconnects every hub and releases the agent lock.

@@ -19,6 +19,8 @@ import (
 	"github.com/ourchive/ourchive/internal/agentlog"
 	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/compute"
+	"github.com/ourchive/ourchive/internal/hostservice"
+	"github.com/ourchive/ourchive/internal/ipc"
 	"github.com/ourchive/ourchive/internal/service"
 	"github.com/ourchive/ourchive/internal/updater"
 	"github.com/ourchive/ourchive/pkg/protocol"
@@ -64,6 +66,8 @@ func main() {
 		runService(os.Args[2:])
 	case "logs":
 		runLogs(os.Args[2:])
+	case "status":
+		runStatus(os.Args[2:])
 	default:
 		printUsage()
 		os.Exit(1)
@@ -310,6 +314,20 @@ func runDaemon(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// The local service socket lets `ourchive-agent status` (and, later, the app window) talk to
+	// this process. Contributing works without it.
+	if l, err := ipc.Listen(ipc.DefaultSocketPath()); err != nil {
+		log.Printf("warning: local service socket unavailable (%v); `ourchive-agent status` won't reach this process", err)
+	} else {
+		srv := ipc.NewServer("ourchive-agent", updater.Version)
+		hostservice.Register(srv, runner)
+		go func() {
+			if err := srv.Serve(ctx, l); err != nil {
+				log.Printf("local service socket stopped: %v", err)
+			}
+		}()
+	}
+
 	if exePath, err := os.Executable(); err == nil {
 		updater.CleanupOldBinary(exePath)
 		gs := loadGlobalSettings()
@@ -405,5 +423,47 @@ func runAutoUpdateLoop(ctx context.Context, exePath string, gs AgentGlobalSettin
 }
 
 func printUsage() {
-	fmt.Println("Usage: ourchive-agent <version|probe|list|enroll|run|logs|update|service>")
+	fmt.Println("Usage: ourchive-agent <version|probe|list|enroll|run|status|logs|update|service>")
+}
+
+// runStatus asks the running service (ourchive-agent run, or the desktop app) for its status.
+func runStatus(args []string) {
+	fs := flag.NewFlagSet("status", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "Print the raw status as JSON")
+	socket := fs.String("socket", ipc.DefaultSocketPath(), "Service socket path")
+	_ = fs.Parse(args)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := ipc.Dial(ctx, *socket)
+	if err != nil {
+		fmt.Println("No Ourchive service is running for this user. Start `ourchive-agent run` or the desktop app.")
+		os.Exit(1)
+	}
+	defer c.Close()
+	var hello ipc.Hello
+	if err := c.Call(ctx, "hello", nil, &hello); err != nil {
+		log.Fatalf("service did not answer: %v", err)
+	}
+	var hubs []agentstatus.HubStatus
+	if err := c.Call(ctx, "status", nil, &hubs); err != nil {
+		log.Fatalf("status: %v", err)
+	}
+	if *asJSON {
+		out, _ := json.MarshalIndent(map[string]any{"service": hello, "hubs": hubs}, "", "  ")
+		fmt.Println(string(out))
+		return
+	}
+	fmt.Printf("%s %s (pid %d)\n", hello.Service, hello.Version, hello.PID)
+	if len(hubs) == 0 {
+		fmt.Println("  not contributing to any hub")
+		return
+	}
+	for _, h := range hubs {
+		line := fmt.Sprintf("  %-32s %-10s %s", h.HubURL, h.State, h.DisplayName)
+		if h.LastError != "" && h.State != agentstatus.StateConnected {
+			line += "  (" + h.LastError + ")"
+		}
+		fmt.Println(line)
+	}
 }

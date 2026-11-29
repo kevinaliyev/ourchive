@@ -47,6 +47,7 @@ REPO="OWNER/REPO" HUB="https://archive.yourdomain.com" TOK="TOKEN" bash -c '
 | :--- | :--- |
 | `ourchive-agent enroll --hub <url> --token <tok>` | Generates an Ed25519 keypair, enrolls with the Hub, and writes a per-Hub config file |
 | `ourchive-agent run` | Runs the daemon in the foreground for all enrolled Hubs concurrently (`--max-retries N`, default `5`, `0` = unlimited) |
+| `ourchive-agent status [--json]` | Asks the running service (`ourchive-agent run` or the desktop app) for each Hub's connection state over the local service socket |
 | `ourchive-agent logs [-n 80]` | Prints the OS user log file path and recent agent log entries |
 | `ourchive-agent list` | Lists all enrolled Hubs and their config file paths |
 | `ourchive-agent probe` | Prints detected CPU, discrete GPU, and `ffmpeg` hardware encoder capabilities |
