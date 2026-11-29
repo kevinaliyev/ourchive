@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -612,10 +613,16 @@ func (s *Service) take(key string, burst, perSec float64) bool {
 	return true
 }
 
-func (s *Service) signUnlockCookie(slug string) string {
+// unlockTTL is how long a correct share password is remembered.
+const unlockTTL = time.Hour
+
+// signUnlockCookie proves a share was unlocked: an HMAC over the slug, the share's password hash
+// (so a share recreated with the same slug and a new password doesn't open for old cookies) and
+// the expiry, which the value carries.
+func (s *Service) signUnlockCookie(sl *ShareLink, expires int64) string {
 	mac := hmac.New(sha256.New, s.cookieSecret)
-	mac.Write([]byte("unlock:" + slug))
-	return hex.EncodeToString(mac.Sum(nil))
+	mac.Write([]byte("unlock:" + sl.Slug + "|" + sl.passwordHash + "|" + strconv.FormatInt(expires, 10)))
+	return strconv.FormatInt(expires, 10) + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
 func (s *Service) isUnlocked(r *http.Request, sl *ShareLink) bool {
@@ -626,7 +633,12 @@ func (s *Service) isUnlocked(r *http.Request, sl *ShareLink) bool {
 	if err != nil {
 		return false
 	}
-	return hmac.Equal([]byte(c.Value), []byte(s.signUnlockCookie(sl.Slug)))
+	expStr, _, ok := strings.Cut(c.Value, ".")
+	exp, err := strconv.ParseInt(expStr, 10, 64)
+	if !ok || err != nil || time.Now().Unix() > exp {
+		return false
+	}
+	return hmac.Equal([]byte(c.Value), []byte(s.signUnlockCookie(sl, exp)))
 }
 
 func (s *Service) handleUnlock(w http.ResponseWriter, r *http.Request) {
@@ -650,11 +662,12 @@ func (s *Service) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     "ourchive_unlock_" + slug,
-		Value:    s.signUnlockCookie(slug),
+		Value:    s.signUnlockCookie(sl, time.Now().Add(unlockTTL).Unix()),
 		Path:     "/" + slug,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		MaxAge:   3600,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		MaxAge:   int(unlockTTL / time.Second),
 	})
 	http.Redirect(w, r, "/"+slug, http.StatusSeeOther)
 }
@@ -1030,6 +1043,11 @@ func (s *Service) tryRelocate(ctx context.Context, client *http.Client, sl *Shar
 		RelPath string `json:"rel_path"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil || !res.Found {
+		return "", "", false
+	}
+	// Follow a moved file only within the share's own folder: another folder on the machine may
+	// have different access rules, and moving a file there doesn't mean sharing it publicly.
+	if res.MountID != sl.MountID {
 		return "", "", false
 	}
 	// Persist the healed pointer across share_links and tagged_items.

@@ -285,9 +285,14 @@ func (b *Broker) EnrollNode(ctx context.Context, req protocol.EnrollRequest) (*p
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ?`, nowStr, th); err != nil {
+	// Spend the token only if it's still unspent, so two enrollments racing on one token can't
+	// both succeed.
+	if res, err := tx.ExecContext(ctx, `UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL`, nowStr, th); err != nil {
 		_ = tx.Rollback()
 		return nil, err
+	} else if n, _ := res.RowsAffected(); n != 1 {
+		_ = tx.Rollback()
+		return nil, errors.New("enrollment token already used")
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO nodes (id, owner_id, display_name, public_key, status, os, arch, paused, upload_cap_mbps, allow_group_compute, capabilities_json, last_seen_at, created_at)
@@ -406,8 +411,10 @@ func (b *Broker) reconnectNode(ctx context.Context, tokenHash, ownerID, nodeID, 
 	if displayName == "" {
 		displayName = current
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ?`, nowStr, tokenHash); err != nil {
+	if res, err := tx.ExecContext(ctx, `UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL`, nowStr, tokenHash); err != nil {
 		return nil, err
+	} else if n, _ := res.RowsAffected(); n != 1 {
+		return nil, errors.New("enrollment token already used")
 	}
 	// The new key isn't certified, so a key sign-in link (device_id) no longer applies; the app
 	// links the new key again on its own.

@@ -23,12 +23,29 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
           SIGNING_PUB: ${{ secrets.OURCHIVE_SIGNING_PUB_B64 }}
+          OURCHIVE_SIGNING_PUB_B64: ${{ secrets.OURCHIVE_SIGNING_PUB_B64 }}
+          OURCHIVE_SIGNING_KEY_B64: ${{ secrets.OURCHIVE_SIGNING_KEY_B64 }}
+          ALLOW_UNSIGNED: ${{ vars.OURCHIVE_ALLOW_UNSIGNED_AGENT }}
         run: |
           mkdir -p dist
           TARGETS=("windows/amd64" "darwin/arm64" "darwin/amd64" "linux/amd64" "linux/arm64")
           LDFLAGS="-s -w -X github.com/ourchive/ourchive/internal/updater.Version=${TAG}"
-          if [ -n "$SIGNING_PUB" ]; then
+          # Releases are signed: agents built with the public key refuse an update whose checksum
+          # isn't signed by the matching private key. Make a pair with `go run ./scripts/signhash -new`
+          # and store both as repository secrets. Unsigned releases need the repository variable
+          # OURCHIVE_ALLOW_UNSIGNED_AGENT=1.
+          SIGNED=0
+          if [ -n "$SIGNING_PUB" ] && [ -n "$OURCHIVE_SIGNING_KEY_B64" ]; then
+            SIGNED=1
             LDFLAGS="${LDFLAGS} -X github.com/ourchive/ourchive/internal/updater.SigningPubKeyB64=${SIGNING_PUB}"
+          elif [ -n "$SIGNING_PUB" ] || [ -n "$OURCHIVE_SIGNING_KEY_B64" ]; then
+            echo "::error::Set both OURCHIVE_SIGNING_PUB_B64 and OURCHIVE_SIGNING_KEY_B64, or neither."
+            exit 1
+          elif [ "$ALLOW_UNSIGNED" != "1" ]; then
+            echo "::error::Agent releases must be signed. Add the signing secrets (go run ./scripts/signhash -new), or set the repository variable OURCHIVE_ALLOW_UNSIGNED_AGENT=1."
+            exit 1
+          else
+            echo "::warning::Publishing an unsigned agent release (OURCHIVE_ALLOW_UNSIGNED_AGENT=1)."
           fi
 
           echo "{" > dist/manifest.json
@@ -48,7 +65,11 @@ jobs:
             URL="https://github.com/${REPO}/releases/download/${TAG}/${OUT}"
             [ "$FIRST" -eq 0 ] && echo "," >> dist/manifest.json
             FIRST=0
-            printf '    "%s": { "url": "%s", "sha256": "%s" }' "$t" "$URL" "$HASH" >> dist/manifest.json
+            SIG=""
+            if [ "$SIGNED" -eq 1 ]; then
+              SIG=$(go run ./scripts/signhash "$HASH")
+            fi
+            printf '    "%s": { "url": "%s", "sha256": "%s", "signature": "%s" }' "$t" "$URL" "$HASH" "$SIG" >> dist/manifest.json
           done
 
           echo "" >> dist/manifest.json

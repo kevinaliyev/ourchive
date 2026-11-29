@@ -227,12 +227,39 @@ func ProbeDurationSeconds(ctx context.Context, inputPath string) float64 {
 	return secs
 }
 
+// ProbeFormatName returns ffprobe's format_name for inputPath ("" if ffprobe is missing or fails).
+func ProbeFormatName(ctx context.Context, inputPath string) string {
+	ffprobePath, err := exec.LookPath("ffprobe")
+	if err != nil {
+		return ""
+	}
+	out, err := command(ctx, ffprobePath, "-v", "error", "-protocol_whitelist", "file",
+		"-show_entries", "format=format_name", "-of", "default=noprint_wrappers=1:nokey=1", "file:"+inputPath).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// refuseInputFormat reports whether a probed input format reads other files or URLs.
+func refuseInputFormat(formatName string) bool {
+	for _, f := range strings.Split(strings.ToLower(formatName), ",") {
+		switch strings.TrimSpace(f) {
+		case "hls", "applehttp", "concat", "ffconcat", "dash", "tee", "subfile", "ffmetadata":
+			return true
+		}
+	}
+	return false
+}
+
 // BuildFFmpegArgs builds deterministic ffmpeg arguments for a target format and preset.
 func BuildFFmpegArgs(inputPath, outputPath, format, preset string, hwEncoders []string, durationSec float64) ([]string, string) {
 	format = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(format), "."))
 	preset = strings.ToLower(strings.TrimSpace(preset))
 
-	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-i", inputPath}
+	// Inputs come from other members. Only local files may be opened (no http, tcp or other
+	// protocols a crafted playlist could point at), and the input is named explicitly as a file.
+	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-i", "file:" + inputPath}
 	usedEncoder := "ffmpeg"
 
 	switch format {
@@ -443,6 +470,12 @@ func (cr *ConvertRunner) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		usedEnc = docEnc
 	} else {
+		// Playlist and concatenation formats name other files to read; on another member's
+		// input that would read this machine's files into the output.
+		if refuseInputFormat(ProbeFormatName(r.Context(), inPath)) {
+			writeJSONErr(w, http.StatusUnprocessableEntity, "this kind of file (a playlist or a list of other files) can't be converted here")
+			return
+		}
 		dur := ProbeDurationSeconds(r.Context(), inPath)
 		var args []string
 		args, usedEnc = BuildFFmpegArgs(inPath, outPath, format, preset, cr.Caps.HWEncoders, dur)

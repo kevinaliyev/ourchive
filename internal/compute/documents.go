@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +54,11 @@ func ConvertDocument(ctx context.Context, inPath, outPath, inFormat, outFormat, 
 		(outFmt == "pdf" || outFmt == "docx" || outFmt == "odt" || outFmt == "html" || outFmt == "txt") {
 		if soffice, err := exec.LookPath("soffice"); err == nil {
 			outDir := filepath.Dir(outPath)
-			cmd := command(ctx, soffice, "--headless", "--convert-to", outFmt, "--outdir", outDir, inPath)
+			// A throwaway profile per run, so a member's document can't change the machine's
+			// LibreOffice settings (macro security, trusted locations) or read its history.
+			profile := filepath.Join(outDir, "lo-profile")
+			profileURL := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(profile), "/")}).String()
+			cmd := command(ctx, soffice, "-env:UserInstallation="+profileURL, "--headless", "--norestore", "--convert-to", outFmt, "--outdir", outDir, inPath)
 			if cmd.Run() == nil {
 				produced := filepath.Join(outDir, strings.TrimSuffix(filepath.Base(inPath), filepath.Ext(inPath))+"."+outFmt)
 				if _, statErr := os.Stat(produced); statErr == nil {
@@ -69,7 +74,10 @@ func ConvertDocument(ctx context.Context, inPath, outPath, inFormat, outFormat, 
 	// 2. Try Pandoc for rich document conversions if installed (skip pdf unless pdf engine is present).
 	if outFmt != "pdf" && outFmt != "csv" && outFmt != "json" && outFmt != "xml" && outFmt != "yaml" {
 		if pandoc, err := exec.LookPath("pandoc"); err == nil {
-			cmd := command(ctx, pandoc, inPath, "-o", outPath)
+			// --sandbox: the document comes from another member, and without it pandoc reads any
+			// file the document names (images, includes) into the output. Pandoc older than 2.15
+			// rejects the flag and the built-in converters take over.
+			cmd := command(ctx, pandoc, "--sandbox", inPath, "-o", outPath)
 			if cmd.Run() == nil {
 				if _, statErr := os.Stat(outPath); statErr == nil {
 					return "pandoc", nil
