@@ -69,7 +69,7 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
    - For a hub the app already has, the app switches to it.
    - For a new hub, "Add hub" opens filled in, and nothing is added until you press Add hub.
    - Cancel dismisses it.
-   - Known issue: the window may not come to the front on its own.
+   - With the app already running behind the browser, the app window comes to the front. If Windows still refuses, its taskbar button flashes until you click it.
 3. **Connect this computer.** On Contribution, the "This computer" card connects it in the app with no command. "Connect another machine" is the secondary button, and its dialog (the install command) says it's for machines without the app.
    - Typing the name of one of your offline machines preselects "Reconnect <name>". After reconnecting, the machine keeps its shared folders.
    - **Another account.** Contribute this computer as one account, then sign in to the same hub in the app as a second account that has never contributed. The card says "Contributing for another account" and offers "Contribute for my account". One click (plus the form's confirm) connects it for the second account. The first account's machine stays listed but offline; nothing is deleted.

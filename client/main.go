@@ -64,6 +64,8 @@ func main() {
 		log.Printf("warning: log file unavailable (%s): %v", logPath, err)
 	}
 	log.Printf("ourchive client %s starting (args: %q)", version, os.Args[1:])
+	// Before Wails hands a second launch (an ourchive:// link) to the running copy.
+	allowForegroundHandoff()
 	go registerURLScheme()
 	defer func() {
 		if r := recover(); r != nil {

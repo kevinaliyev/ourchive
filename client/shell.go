@@ -52,4 +52,5 @@ func (s *wailsShell) ShowWindow() {
 	s.window.Show()
 	s.window.Restore()
 	s.window.Focus()
+	flashUntilFocused(s.window)
 }
