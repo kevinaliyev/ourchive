@@ -597,15 +597,18 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
                   {status.rejected === "key_mismatch" ? "Reconnect this computer" : "Connect again"}
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={connecting}
-                onClick={() => void clientBridge.retryAgent(status.hub_url)}
-              >
-                <RefreshCw size={13} strokeWidth={1.6} />
-                <span>{connecting ? "Connecting…" : "Retry now"}</span>
-              </button>
+              {/* A refused machine can't get back in by retrying; only connecting again helps. */}
+              {!status.rejected && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={connecting}
+                  onClick={() => void clientBridge.retryAgent(status.hub_url)}
+                >
+                  <RefreshCw size={13} strokeWidth={1.6} />
+                  <span>{connecting ? "Connecting…" : "Retry now"}</span>
+                </button>
+              )}
             </span>
           )}
         </div>
@@ -679,15 +682,18 @@ export function useClientStickyMessages(onGoToContribution?: () => void): Sticky
         onAction: () => openIdentityPanel("identity"),
       });
     }
-    const refused = st.agent.filter((a) => a.state === "failed" && a.rejected);
-    if (refused.length > 0) {
+    for (const r of st.agent.filter((a) => a.state === "failed" && a.rejected)) {
+      const hubName = st.hubs.find((h) => h.url === r.hub_url)?.name || r.hub_url.replace(/^https?:\/\//, "");
+      const moved = r.rejected === "key_mismatch";
       out.push({
-        id: "client-agent-refused",
-        kind: "error",
-        title: "This computer isn't contributing",
-        body: `${refused.map((f) => f.hub_url.replace(/^https?:\/\//, "")).join(", ")} no longer accepts this computer. Connect it again from Contribution.`,
+        id: `client-agent-refused-${r.hub_url}`,
+        kind: "warning",
+        title: moved ? `This computer was connected to ${hubName} again elsewhere` : `This computer was removed from ${hubName}`,
+        body: moved
+          ? "Another install now uses this computer's place, so this one stopped sharing. Reconnect to make this one the active one."
+          : "Its shared folders are offline. Connect it again to keep sharing; nothing on this computer was deleted.",
         dismissible: true,
-        ...(onGoToContribution ? { actionLabel: "Contribution", onAction: onGoToContribution } : {}),
+        ...(onGoToContribution ? { actionLabel: moved ? "Reconnect" : "Connect again", onAction: onGoToContribution } : {}),
       });
     }
     const failed = st.agent.filter((a) => a.state === "failed" && !a.rejected);

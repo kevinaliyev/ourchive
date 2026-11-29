@@ -69,10 +69,11 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
    - For a new hub, "Add hub" opens filled in, and nothing is added until you press Add hub.
    - Cancel dismisses it.
    - Known issue: the window may not come to the front on its own.
-3. **Reconnect a machine.** On the Contribution page, use "Connect a machine" with the name of one of your offline machines. "Reconnect <name>" is preselected, and after reconnecting the machine keeps its shared folders.
+3. **Connect this computer.** On Contribution, the "This computer" card connects it in the app with no command. "Connect another machine" is the secondary button, and its dialog (the install command) says it's for machines without the app.
+   - Typing the name of one of your offline machines preselects "Reconnect <name>". After reconnecting, the machine keeps its shared folders.
 4. **Refused machine.** Delete this computer's machine on the hub's Contribution page.
-   - The "This computer" card says the hub no longer has it and offers "Connect again".
-   - A red banner links to Contribution.
+   - The "This computer" card says the hub no longer has it and offers "Connect again". There is no "Retry now", since retrying can't succeed.
+   - A notice "This computer was removed from <hub name>" has a "Connect again" button that goes to Contribution.
 5. **Retry.** Stop the hub, then press "Retry now". The button reads "Connecting…" while each attempt runs, and the error names the hub without a long URL.
 6. **Plain http elsewhere.** Add `http://192.168.1.20:8080` (any non-local address) as a hub.
    - It is refused with a message about https.

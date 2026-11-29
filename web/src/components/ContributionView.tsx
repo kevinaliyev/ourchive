@@ -279,9 +279,10 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
           <span>{nodes.filter((n) => n.status === "online").length} connected</span>
         </div>
 
+        {/* In the app, this computer connects from the card above; the command is for other machines. */}
         <button
           type="button"
-          className="btn btn-primary"
+          className={isClient ? "btn" : "btn btn-primary"}
           onClick={() => {
             setEnrollResult(null);
             setMachineName("");
@@ -290,7 +291,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
           }}
         >
           <Plus size={15} strokeWidth={1.6} />
-          <span>Connect a machine</span>
+          <span>{isClient ? "Connect another machine" : "Connect a machine"}</span>
         </button>
       </div>
 
@@ -305,19 +306,20 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
           <Monitor size={24} strokeWidth={1.4} className="muted-icon" />
           <div className="empty-title">No contributor machines connected yet</div>
           <p className="empty-copy">
-            Install the lightweight headless agent on any PC, NAS, or Mac to share selected folders and optional GPU
-            conversion power — zero port forwarding required.
+            {isClient
+              ? "Contribute this computer above. To add a PC, NAS or Mac without the app, connect it with the install command instead."
+              : "Install the lightweight headless agent on any PC, NAS, or Mac to share selected folders and optional GPU conversion power — zero port forwarding required."}
           </p>
           <button
             type="button"
-            className="btn btn-primary"
+            className={isClient ? "btn" : "btn btn-primary"}
             onClick={() => {
               setEnrollResult(null);
               setEnrollOpen(true);
             }}
           >
             <Plus size={15} strokeWidth={1.6} />
-            <span>Connect your first machine</span>
+            <span>{isClient ? "Connect another machine" : "Connect your first machine"}</span>
           </button>
         </section>
       ) : (
@@ -818,9 +820,19 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
         )}
       </ModalDialog>
 
-      <ModalDialog open={enrollOpen} title="Connect a contributor machine" onClose={() => setEnrollOpen(false)}>
+      <ModalDialog
+        open={enrollOpen}
+        title={isClient ? "Connect another machine" : "Connect a contributor machine"}
+        onClose={() => setEnrollOpen(false)}
+      >
         {!enrollResult ? (
           <form className="form-stack" onSubmit={handleGenerateToken}>
+            {isClient && (
+              <p className="page-sub" style={{ marginTop: 0 }}>
+                For a machine without the app, such as a server or NAS. This computer doesn&apos;t need a command: use
+                This computer on the Contribution page.
+              </p>
+            )}
             <div className="field">
               <label htmlFor="enroll-name">Machine name (optional)</label>
               <span id="enroll-name-hint" className="field-hint">
