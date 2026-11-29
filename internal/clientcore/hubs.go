@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -77,7 +78,13 @@ func NormalizeHubURL(raw string) (string, error) {
 		return "", errors.New("hub address is required")
 	}
 	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
+		// A bare address means https, except on this computer: a hub or Vite dev server on
+		// localhost speaks plain http, and loopback traffic never leaves the machine.
+		scheme := "https://"
+		if u, err := url.Parse("https://" + raw); err == nil && isLoopbackHost(u.Hostname()) {
+			scheme = "http://"
+		}
+		raw = scheme + raw
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -91,6 +98,16 @@ func NormalizeHubURL(raw string) (string, error) {
 		return "", errors.New("invalid hub address")
 	}
 	return scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+// isLoopbackHost reports whether host is this computer: localhost, *.localhost or a loopback IP.
+func isLoopbackHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // hubID derives a stable ID from a normalized hub URL.

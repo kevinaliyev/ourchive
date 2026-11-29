@@ -782,3 +782,24 @@ func TestOpenRangesAreChunkedWhereWebviewBuffers(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeHubURLDefaultsToHTTPOnlyOnThisComputer(t *testing.T) {
+	cases := map[string]string{
+		"localhost:5174":         "http://localhost:5174",
+		"LOCALHOST:8080/":        "http://localhost:8080",
+		"127.0.0.1:8080":         "http://127.0.0.1:8080",
+		"[::1]:8080":             "http://[::1]:8080",
+		"hub.localhost":          "http://hub.localhost",
+		"https://localhost:8443": "https://localhost:8443",
+		"archive.example.com":    "https://archive.example.com",
+		"192.168.1.20:8080":      "https://192.168.1.20:8080",
+		"localhost.example.com":  "https://localhost.example.com",
+		"http://nas.lan:8080":    "http://nas.lan:8080",
+	}
+	for in, want := range cases {
+		got, err := NormalizeHubURL(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeHubURL(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+}

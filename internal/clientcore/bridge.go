@@ -53,7 +53,12 @@ func (c *Core) bridgeMux() http.Handler {
 		}
 		info := c.probeHub(Hub{ID: hubID(norm), URL: norm, Name: defaultHubName(norm)})
 		if !info.Reachable && !req.Force {
-			writeJSONError(w, http.StatusBadRequest, "could not verify "+norm+": "+info.Error)
+			msg := "could not verify " + norm + ": " + info.Error
+			if strings.HasPrefix(norm, "https://") && strings.Contains(info.Error, "server gave HTTP response to HTTPS client") {
+				msg = norm + " answers over plain http, not https. If that's expected (a hub on your own network), add it as http://" +
+					strings.TrimPrefix(norm, "https://") + "."
+			}
+			writeJSONError(w, http.StatusBadRequest, msg)
 			return
 		}
 		name := req.Name
