@@ -47,3 +47,33 @@ func CheckTransport(u *url.URL) error {
 		return fmt.Errorf("hub address must start with https:// (or http:// on this computer), not %q", u.Scheme+"://")
 	}
 }
+
+// Normalize validates a user-entered hub address and reduces it to scheme://host[:port]. A bare
+// host defaults to https, except on this computer. The result passes CheckTransport.
+func Normalize(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("hub address is required")
+	}
+	if !strings.Contains(raw, "://") {
+		// A bare address means https, except on this computer: a hub or Vite dev server on
+		// localhost speaks plain http, and loopback traffic never leaves the machine.
+		scheme := "https://"
+		if u, err := url.Parse("https://" + raw); err == nil && IsLoopbackHost(u.Hostname()) {
+			scheme = "http://"
+		}
+		raw = scheme + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid hub address: %w", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if err := CheckTransport(u); err != nil {
+		return "", err
+	}
+	if u.Host == "" || u.User != nil {
+		return "", errors.New("invalid hub address")
+	}
+	return scheme + "://" + strings.ToLower(u.Host), nil
+}

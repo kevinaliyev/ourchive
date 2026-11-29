@@ -14,7 +14,9 @@ import (
 
 	"github.com/ourchive/ourchive/internal/agentcore"
 	"github.com/ourchive/ourchive/internal/agentlog"
+	"github.com/ourchive/ourchive/internal/clientcore"
 	"github.com/ourchive/ourchive/internal/hostservice"
+	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/ipc"
 	"github.com/ourchive/ourchive/internal/prefs"
 )
@@ -24,8 +26,9 @@ import (
 const serviceName = "ourchive-service"
 
 // runServiceMode is `ourchive --service`: the background service (design §10). No window, no
-// webview: it holds the agent lock, runs every hub's connection, counts usage and serves the
-// local socket the window and `ourchive-agent status` use. It returns the process exit code.
+// webview: it holds the agent lock, runs every hub's connection, counts usage, keeps the app's hub
+// sessions and proxies the window's hub calls with them, and serves the local socket the window
+// and `ourchive-agent status` use. It returns the process exit code.
 func runServiceMode() int {
 	logPath, closeLog, err := agentlog.Init(agentlog.Options{Name: "service.log"})
 	defer closeLog()
@@ -50,6 +53,13 @@ func runServiceMode() int {
 		return 1
 	}
 
+	sessions, err := hubsession.Open(clientcore.SessionsPath(appStatePath()))
+	if err != nil {
+		_ = l.Close()
+		log.Printf("not starting: hub sessions: %v", err)
+		return 1
+	}
+
 	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -68,6 +78,7 @@ func runServiceMode() int {
 			stop()
 		},
 	})
+	hubsession.Register(ctx, srv, sessions, hubsession.ProxyOptions{ClientVersion: version})
 	go func() {
 		if err := srv.Serve(ctx, l); err != nil {
 			log.Printf("service socket stopped: %v", err)

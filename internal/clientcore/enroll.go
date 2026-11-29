@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ourchive/ourchive/internal/hubaddr"
 	"github.com/ourchive/ourchive/internal/identity"
 )
 
@@ -22,7 +23,7 @@ func (c *Core) queueEnrollment(hubURL, token, name string) error {
 	if c.opts.Agent == nil || c.opts.Enroll == nil {
 		return ErrContributorUnsupported
 	}
-	norm, err := NormalizeHubURL(hubURL)
+	norm, err := hubaddr.Normalize(hubURL)
 	if err != nil {
 		return err
 	}

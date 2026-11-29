@@ -1,11 +1,15 @@
 package ipc
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -150,5 +154,58 @@ func TestDialWithoutServiceSaysSo(t *testing.T) {
 	_, err := Dial(context.Background(), filepath.Join(t.TempDir(), "none.sock"))
 	if !errors.Is(err, ErrNoService) {
 		t.Fatalf("Dial = %v, want ErrNoService", err)
+	}
+}
+
+func TestUpgradeHandsOverTheConnection(t *testing.T) {
+	s := NewServer("test-service", "1")
+	got := make(chan string, 1)
+	s.HandleUpgrade("raw", func(_ context.Context, conn net.Conn) {
+		buf := make([]byte, 5)
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			got <- err.Error()
+			return
+		}
+		got <- string(buf)
+		_, _ = conn.Write([]byte("pong\n"))
+	})
+	path, _ := startServer(t, s)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	conn, err := DialUpgrade(ctx, path, "raw")
+	if err != nil {
+		t.Fatalf("DialUpgrade: %v", err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("ping!")); err != nil {
+		t.Fatal(err)
+	}
+	if v := <-got; v != "ping!" {
+		t.Fatalf("handler read %q", v)
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || line != "pong\n" {
+		t.Fatalf("reply %q %v", line, err)
+	}
+
+	var ie *Error
+	if _, err := DialUpgrade(ctx, path, "nope"); !errors.As(err, &ie) || ie.Code != CodeUnknownMethod {
+		t.Fatalf("unknown upgrade = %v", err)
+	}
+}
+
+func TestOverlongMessageEndsTheConnection(t *testing.T) {
+	path, _ := startServer(t, NewServer("test-service", "1"))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	huge := strings.Repeat("x", MaxMessage+10)
+	if err := c.Call(ctx, "hello", map[string]string{"pad": huge}, nil); err == nil {
+		t.Fatal("an overlong request must fail")
 	}
 }

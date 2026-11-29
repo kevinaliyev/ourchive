@@ -3,11 +3,14 @@ package clientcore
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ourchive/ourchive/internal/hubaddr"
 )
 
 // bridgeHeader must be present on every mutating bridge call. A custom header cannot be sent
@@ -46,7 +49,7 @@ func (c *Core) bridgeMux() http.Handler {
 		if !decodeJSON(w, r, &req) {
 			return
 		}
-		norm, err := NormalizeHubURL(req.URL)
+		norm, err := hubaddr.Normalize(req.URL)
 		if err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
@@ -89,9 +92,18 @@ func (c *Core) bridgeMux() http.Handler {
 	}))
 
 	mux.HandleFunc("DELETE /_client/hubs/{id}", c.mutating(func(w http.ResponseWriter, r *http.Request) {
-		if err := c.hubs.Remove(r.PathValue("id")); err != nil {
+		hub, ok := c.hubs.Get(r.PathValue("id"))
+		if !ok {
+			writeJSONError(w, http.StatusNotFound, ErrUnknownHub.Error())
+			return
+		}
+		if err := c.hubs.Remove(hub.ID); err != nil {
 			writeJSONError(w, statusFor(err), err.Error())
 			return
+		}
+		// Forget the session too, so re-adding the hub starts signed out.
+		if err := c.sessions.Clear(r.Context(), hub.URL); err != nil {
+			log.Printf("forgetting the session for %s: %v", hub.URL, err)
 		}
 		c.changed()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -105,7 +117,7 @@ func (c *Core) bridgeMux() http.Handler {
 		}
 		if hub, ok := c.hubs.Get(id); ok {
 			c.probeHubAsync(hub)
-			if _, signedIn := c.hubs.Session(hub.ID); !signedIn && c.ident != nil && c.ident.Unlocked() {
+			if !c.sessions.SignedIn(hub.URL) && c.ident != nil && c.ident.Unlocked() {
 				if _, member := c.ident.MembershipByURL(hub.URL); member {
 					c.identitySignInAsync(hub)
 				}

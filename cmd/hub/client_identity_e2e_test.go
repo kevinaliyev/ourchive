@@ -2,7 +2,8 @@ package main
 
 // End-to-end test for identity phase 3: the app's backend (clientcore, as the
 // window uses it through /_client and the /api proxy) against a real hub
-// served over HTTP.
+// served over HTTP. Hub sessions and the proxy run in a stand-in background
+// service on a local socket, as on desktop (design §10).
 
 import (
 	"bytes"
@@ -10,6 +11,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,7 +25,9 @@ import (
 	"github.com/ourchive/ourchive/internal/clientcore"
 	"github.com/ourchive/ourchive/internal/clientidentity"
 	"github.com/ourchive/ourchive/internal/hubidentity"
+	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/identity"
+	"github.com/ourchive/ourchive/internal/ipc"
 )
 
 type e2eShell struct{ saveTo string }
@@ -35,18 +39,70 @@ func (s *e2eShell) ShowWindow()                           {}
 
 // appDevice is one install of the app: its own state, identity dir and preferences.
 type appDevice struct {
-	t     *testing.T
-	dir   string
-	core  *clientcore.Core
-	h     http.Handler
-	shell *e2eShell
+	t        *testing.T
+	dir      string
+	core     *clientcore.Core
+	sessions hubsession.Sessions
+	h        http.Handler
+	shell    *e2eShell
+}
+
+// serviceLink is the window's connection to the stand-in background service.
+type serviceLink struct {
+	client *ipc.Client
+	socket string
+}
+
+func (l *serviceLink) Call(ctx context.Context, method string, params, result any) error {
+	return l.client.Call(ctx, method, params, result)
+}
+
+func (l *serviceLink) DialProxy(ctx context.Context) (net.Conn, error) {
+	return ipc.DialUpgrade(ctx, l.socket, hubsession.MethodProxy)
+}
+
+// startAppService runs a background service's hub sessions and proxy (sessions.json in dir) and
+// returns the window's view of them.
+func startAppService(t *testing.T, dir string) hubsession.Sessions {
+	t.Helper()
+	sockDir, err := os.MkdirTemp("", "oc") // short: AF_UNIX paths are limited
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	socket := filepath.Join(sockDir, "s.sock")
+	l, err := ipc.Listen(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := hubsession.Open(filepath.Join(dir, "sessions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := ipc.NewServer("ourchive-service", "test")
+	hubsession.Register(ctx, srv, store, hubsession.ProxyOptions{ClientVersion: "test"})
+	done := make(chan struct{})
+	go func() { _ = srv.Serve(ctx, l); close(done) }()
+	client, err := ipc.Dial(ctx, socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close(); cancel(); <-done })
+	remote := hubsession.NewRemote(&serviceLink{client: client, socket: socket})
+	if err := remote.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return remote
 }
 
 func newAppDevice(t *testing.T, dir, name string) *appDevice {
 	t.Helper()
 	shell := &e2eShell{saveTo: filepath.Join(dir, "backup.ourchive")}
+	sessions := startAppService(t, dir)
 	core, err := clientcore.New(clientcore.Options{
 		StatePath:       filepath.Join(dir, "state.json"),
+		Sessions:        sessions,
 		Version:         "test",
 		Shell:           shell,
 		IdentityDir:     filepath.Join(dir, "identity"),
@@ -58,7 +114,21 @@ func newAppDevice(t *testing.T, dir, name string) *appDevice {
 		t.Fatal(err)
 	}
 	t.Cleanup(core.Close)
-	return &appDevice{t: t, dir: dir, core: core, h: core.Handler(http.NotFoundHandler()), shell: shell}
+	return &appDevice{t: t, dir: dir, core: core, sessions: sessions, h: core.Handler(http.NotFoundHandler()), shell: shell}
+}
+
+// dropSession forgets the app's session for a saved hub, as if it had expired.
+func (d *appDevice) dropSession(hubID string) {
+	d.t.Helper()
+	for _, h := range d.core.Snapshot().Hubs {
+		if h.ID == hubID {
+			if err := d.sessions.Clear(context.Background(), h.URL); err != nil {
+				d.t.Fatal(err)
+			}
+			return
+		}
+	}
+	d.t.Fatalf("no saved hub %s", hubID)
 }
 
 // do calls the app like the bundled UI does.
@@ -168,7 +238,7 @@ func TestClientIdentityEndToEnd(t *testing.T) {
 	if a.state().Identity.State != clientidentity.StateLocked {
 		t.Fatal("lock")
 	}
-	_ = a.core.Hubs().ClearSession(hubID)
+	a.dropSession(hubID)
 	if a.signedInEmail() != "" {
 		t.Fatal("session should be gone")
 	}
@@ -213,7 +283,7 @@ func TestClientIdentityEndToEnd(t *testing.T) {
 			t.Fatalf("device %s not in the device list", d.Name)
 		}
 	}
-	_ = a.core.Hubs().ClearSession(hubID)
+	a.dropSession(hubID)
 	a.must(http.MethodPost, "/_client/hubs/"+hubID+"/identity-sign-in", nil, http.StatusOK)
 	if a.signedInEmail() != "ada@example.com" {
 		t.Fatal("device A should still sign in after B was added")
@@ -249,7 +319,7 @@ func TestClientIdentityEndToEnd(t *testing.T) {
 	if st := c.state(); !st.Hubs[0].IdentityLinked || c.signedInEmail() != "web@example.com" {
 		t.Fatalf("after link = %+v", st.Hubs)
 	}
-	_ = c.core.Hubs().ClearSession(hub["id"].(string))
+	c.dropSession(hub["id"].(string))
 	c.must(http.MethodPost, "/_client/hubs/"+hub["id"].(string)+"/identity-sign-in", nil, http.StatusOK)
 	if c.signedInEmail() != "web@example.com" {
 		t.Fatal("key sign-in after link")
@@ -273,7 +343,7 @@ func TestClientIdentityEndToEnd(t *testing.T) {
 	_, otherKey, _ := ed25519.GenerateKey(rand.Reader)
 	impostor, _ := hubidentity.New(app.store, app.authSvc, otherKey)
 	app.identitySvc = impostor // /api/health now reports a different hub key at the same address
-	_ = a.core.Hubs().ClearSession(hubID)
+	a.dropSession(hubID)
 	if code, out := a.do(http.MethodPost, "/_client/hubs/"+hubID+"/identity-sign-in", nil); code != http.StatusConflict || !strings.Contains(out["error"].(string), "identity key has changed") {
 		t.Fatalf("changed hub key: %d %v", code, out)
 	}

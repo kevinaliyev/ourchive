@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/ourchive/ourchive/internal/hubsession"
 )
 
 // Download is a file being saved from the active hub to disk.
@@ -98,8 +100,8 @@ func (c *Core) runDownload(hub Hub, hubPath string, d *Download) error {
 	if err != nil {
 		return err
 	}
-	if token, ok := c.hubs.Session(hub.ID); ok {
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	if token, ok := c.sessions.Token(c.ctx, hub.URL); ok {
+		req.AddCookie(&http.Cookie{Name: hubsession.CookieName, Value: token})
 	}
 	client := *c.http
 	client.Timeout = 0 // large files; cancellation comes from c.ctx

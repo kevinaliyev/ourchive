@@ -13,6 +13,7 @@ import (
 	"github.com/ourchive/ourchive/internal/agentcore"
 	"github.com/ourchive/ourchive/internal/clientcore"
 	"github.com/ourchive/ourchive/internal/hostservice"
+	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/ipc"
 )
 
@@ -26,6 +27,8 @@ type contributor struct {
 	// approveFolder approves a folder for sharing with a hub on this computer.
 	approveFolder func(hubURL, path string) error
 	note          string
+	// sessions is the app's own service's hub sessions and proxy. Nil keeps them in the window.
+	sessions hubsession.Sessions
 
 	// remote is set when the background service runs sharing (design §10): the usual case.
 	remote   *remoteAgent
@@ -49,11 +52,33 @@ func startContributor() *contributor {
 		log.Printf("sharing runs in the background service (%s %s)", hello.Service, hello.Version)
 		c.remote = newRemoteAgent(client, hello, socket)
 		c.agent = c.remote
+		c.sessions = serviceSessions(ctx, c.remote)
+		c.remote.start()
 		return c
 	} else {
 		log.Printf("background service unavailable (%v); sharing runs in this window", err)
 	}
 	return startInProcess(c)
+}
+
+// serviceSessions returns the app's own service's hub sessions, so the proxy and sessions live
+// there too. `ourchive-agent run` has none, and then the window keeps its own (nil).
+func serviceSessions(ctx context.Context, remote *remoteAgent) hubsession.Sessions {
+	if !remote.ownService() {
+		return nil
+	}
+	sessions := hubsession.NewRemote(remote)
+	if err := sessions.Refresh(ctx); err != nil {
+		log.Printf("hub sessions stay in this window: the background service didn't list them (%v)", err)
+		return nil
+	}
+	remote.onConnect = func(ctx context.Context) {
+		if err := sessions.Refresh(ctx); err != nil {
+			log.Printf("reloading hub sessions from the background service: %v", err)
+		}
+	}
+	log.Print("hub sessions and the proxy run in the background service")
+	return sessions
 }
 
 // localContributorFuncs are the window-side pieces that work the same either way: they write

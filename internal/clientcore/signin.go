@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/handoff"
+	"github.com/ourchive/ourchive/internal/hubsession"
 )
 
 // DeepLinkScheme is the URL scheme the app registers with the OS.
@@ -206,10 +207,10 @@ func (c *Core) exchangeCode(hub Hub, code, verifier string) error {
 	if err := json.Unmarshal(data, &res); err != nil || res.SessionToken == "" {
 		return errors.New("unexpected sign-in response from hub")
 	}
-	if res.SessionCookie != "" && res.SessionCookie != sessionCookieName {
+	if res.SessionCookie != "" && res.SessionCookie != hubsession.CookieName {
 		return fmt.Errorf("hub uses session cookie %q, which this app does not support", res.SessionCookie)
 	}
-	return c.hubs.SetSession(hub.ID, res.SessionToken, res.ExpiresAt)
+	return c.sessions.Set(ctx, hub.URL, res.SessionToken, res.ExpiresAt)
 }
 
 // probeHubAsync refreshes HubInfo for hub in the background.

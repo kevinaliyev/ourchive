@@ -4,13 +4,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/hostservice"
+	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/ipc"
 )
 
@@ -42,13 +49,27 @@ func (f *fakeEngine) AddHub(p string) error {
 // serve runs a stand-in service on socket until the returned stop is called.
 func serve(t *testing.T, socket string, e *fakeEngine, hubs string) func() {
 	t.Helper()
+	return serveAs(t, socket, "stand-in", e, hubs, "")
+}
+
+// serveAs runs a stand-in service called name. A sessionsPath also serves hub sessions and the
+// proxy from that file, as the app's own service does.
+func serveAs(t *testing.T, socket, name string, e *fakeEngine, hubs, sessionsPath string) func() {
+	t.Helper()
 	l, err := ipc.Listen(socket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := ipc.NewServer("stand-in", "test")
+	s := ipc.NewServer(name, version)
 	hostservice.Register(s, e, hostservice.Options{HubsDir: hubs})
+	if sessionsPath != "" {
+		store, err := hubsession.Open(sessionsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hubsession.Register(ctx, s, store, hubsession.ProxyOptions{ClientVersion: version})
+	}
 	done := make(chan struct{})
 	go func() { _ = s.Serve(ctx, l); close(done) }()
 	return func() { cancel(); <-done }
@@ -84,6 +105,7 @@ func TestRemoteAgentFollowsTheService(t *testing.T) {
 		t.Fatalf("connectService: %v %+v spawned=%d", err, hello, spawned)
 	}
 	a := newRemoteAgent(c, hello, socket)
+	a.start()
 	defer a.close(false)
 
 	waitFor(t, "the first status", func() bool {
@@ -110,5 +132,107 @@ func TestRemoteAgentFollowsTheService(t *testing.T) {
 	waitFor(t, "a reconnect", func() bool { return len(a.Status()) == 2 })
 	if spawned == 0 {
 		t.Fatal("a vanished service wasn't restarted")
+	}
+}
+
+// shortDir is a temporary folder with a short path: AF_UNIX socket paths are limited.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "oc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// The app's own service keeps hub sessions: the window proxies through it, a sign-in captured
+// there shows up in the window, and the window reloads the list after the service restarts.
+func TestWindowUsesTheServiceSessions(t *testing.T) {
+	dir := shortDir(t)
+	socket := filepath.Join(dir, "s.sock")
+	sessionsPath := filepath.Join(dir, "sessions.json")
+	e := &fakeEngine{board: agentstatus.NewBoard()}
+	stop := serveAs(t, socket, serviceName, e, filepath.Join(dir, "hubs"), sessionsPath)
+
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: hubsession.CookieName, Value: "sid-1", Path: "/"})
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			ck, _ := r.Cookie(hubsession.CookieName)
+			val := ""
+			if ck != nil {
+				val = ck.Value
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"session": val})
+		}
+	}))
+	defer hub.Close()
+
+	spawnService = func() error { return nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, hello, err := connectService(ctx, socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newRemoteAgent(c, hello, socket)
+	sessions := serviceSessions(ctx, a)
+	if sessions == nil {
+		t.Fatal("the app's own service should keep the sessions")
+	}
+	a.start()
+	defer a.close(false)
+	changed := make(chan struct{}, 4)
+	sessions.SetHooks(hubsession.Hooks{Changed: func() { changed <- struct{}{} }})
+
+	get := func(path string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		sessions.Proxy(rec, httptest.NewRequest(http.MethodGet, path, nil), hub.URL)
+		if rec.Code != http.StatusOK || len(rec.Header().Values("Set-Cookie")) != 0 {
+			t.Fatalf("%s: %d %v", path, rec.Code, rec.Header())
+		}
+		return rec.Body.String()
+	}
+	get("/api/auth/login")
+	select {
+	case <-changed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the window wasn't told about the sign-in")
+	}
+	if !sessions.SignedIn(hub.URL) || !strings.Contains(get("/api/echo"), "sid-1") {
+		t.Fatal("the session captured by the service should be used and shown")
+	}
+	if data, _ := os.ReadFile(sessionsPath); !strings.Contains(string(data), "sid-1") {
+		t.Fatalf("the service should have saved the session: %s", data)
+	}
+
+	// The service restarts with a session the window hasn't heard of: it reloads the list.
+	stop()
+	store, _ := hubsession.Open(sessionsPath)
+	_ = store.Set("https://other.example", "sid-2", time.Time{})
+	stop = serveAs(t, socket, serviceName, e, filepath.Join(dir, "hubs"), sessionsPath)
+	defer stop()
+	waitFor(t, "the reloaded sessions", func() bool { return sessions.SignedIn("https://other.example") })
+}
+
+// `ourchive-agent run` answers the socket but keeps no app sessions: the window keeps its own.
+func TestWindowKeepsSessionsWithTheCLIService(t *testing.T) {
+	dir := shortDir(t)
+	socket := filepath.Join(dir, "s.sock")
+	defer serveAs(t, socket, "ourchive-agent", &fakeEngine{board: agentstatus.NewBoard()}, filepath.Join(dir, "hubs"), "")()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, hello, err := connectService(ctx, socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newRemoteAgent(c, hello, socket)
+	defer a.close(false)
+	if s := serviceSessions(ctx, a); s != nil {
+		t.Fatalf("sessions should stay in the window, got %T", s)
 	}
 }

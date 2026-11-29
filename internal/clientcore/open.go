@@ -3,6 +3,8 @@ package clientcore
 import (
 	"strings"
 	"time"
+
+	"github.com/ourchive/ourchive/internal/hubaddr"
 )
 
 // suggestionTTL is how long a hub address from the website's "Open Ourchive app" button waits
@@ -28,7 +30,7 @@ func (c *Core) openHub(raw string) {
 	if strings.TrimSpace(raw) == "" {
 		return
 	}
-	norm, err := NormalizeHubURL(raw)
+	norm, err := hubaddr.Normalize(raw)
 	if err != nil {
 		return
 	}

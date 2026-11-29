@@ -73,7 +73,7 @@ A React 19 + TypeScript + Vite single-page application, built two ways from one 
 ---
 
 ### 4. Desktop App (`client/`, `internal/clientcore/`)
-A Wails v3 native shell around the bundled web UI, with the contributor agent in the same process. `internal/clientcore` reverse-proxies the UI's `/api` calls to the active hub with that hub's stored session, and serves a small `/_client` bridge for hub switching, browser sign-in (`internal/handoff`, PKCE), native downloads and agent control. See [client.md](client.md).
+A Wails v3 native shell around the bundled web UI. On desktop, the same executable also runs as a background service (`ourchive --service`) that runs the contributor agent; the window drives it over a per-user socket. `internal/clientcore` reverse-proxies the UI's `/api` calls to the active hub with that hub's stored session (`internal/hubsession`, held by the app's background service when it runs), and serves a small `/_client` bridge for hub switching, browser sign-in (`internal/handoff`, PKCE), native downloads and agent control. See [client.md](client.md).
 
 ---
 

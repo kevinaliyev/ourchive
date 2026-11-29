@@ -8,6 +8,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Client is a front end's connection to the service.
@@ -41,6 +42,46 @@ func Dial(ctx context.Context, path string) (*Client, error) {
 	}
 	go c.read()
 	return c, nil
+}
+
+// DialUpgrade connects to the service at path and switches the connection to another protocol
+// with method (see Server.HandleUpgrade). The connection it returns carries only that protocol.
+func DialUpgrade(ctx context.Context, path, method string) (net.Conn, error) {
+	var d net.Dialer
+	nc, err := d.DialContext(ctx, "unix", path)
+	if err != nil {
+		return nil, errors.Join(ErrNoService, err)
+	}
+	// Abort the exchange below if ctx ends; the connection is the caller's once it succeeds.
+	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Unix(1, 0)) })
+	conn, err := upgrade(nc, method)
+	if !stop() {
+		err = errors.Join(ctx.Err(), err)
+	}
+	if err != nil {
+		_ = nc.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func upgrade(nc net.Conn, method string) (net.Conn, error) {
+	if err := json.NewEncoder(nc).Encode(Request{V: ProtocolVersion, ID: 1, Method: method}); err != nil {
+		return nil, err
+	}
+	r := bufio.NewReader(nc)
+	line, err := readLine(r, 64<<10)
+	if err != nil {
+		return nil, err
+	}
+	var f frame
+	if err := json.Unmarshal(line, &f); err != nil {
+		return nil, errors.New("ipc: unexpected reply to " + method)
+	}
+	if f.Error != nil {
+		return nil, f.Error
+	}
+	return &bufferedConn{Conn: nc, r: r}, nil
 }
 
 // Events delivers events the service pushes. It is closed when the connection ends. Events are

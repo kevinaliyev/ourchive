@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/clientidentity"
+	"github.com/ourchive/ourchive/internal/hubaddr"
 	"github.com/ourchive/ourchive/internal/identity"
 	"github.com/ourchive/ourchive/internal/prefs"
 )
@@ -133,7 +134,7 @@ func (c *Core) afterUnlock() {
 	for _, h := range c.hubs.List() {
 		_, member := c.ident.MembershipByURL(h.URL)
 		_ = c.hubs.SetIdentity(h.ID, member)
-		if _, ok := c.hubs.Session(h.ID); ok {
+		if c.sessions.SignedIn(h.URL) {
 			continue
 		}
 		if member {
@@ -165,7 +166,7 @@ func (c *Core) recognizeAsync(hub Hub) {
 		}
 		_ = c.hubs.SetIdentity(hub.ID, true)
 		c.changed()
-		if _, has := c.hubs.Session(hub.ID); has {
+		if c.sessions.SignedIn(hub.URL) {
 			return
 		}
 		if err := c.identitySignIn(c.ctx, hub); err != nil {
@@ -190,7 +191,7 @@ func (c *Core) identitySignIn(ctx context.Context, hub Hub) error {
 	if err != nil {
 		return err
 	}
-	if err := c.hubs.SetSession(hub.ID, sess.Token, sess.Expires); err != nil {
+	if err := c.sessions.Set(ctx, hub.URL, sess.Token, sess.Expires); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -204,7 +205,7 @@ func (c *Core) identitySignIn(ctx context.Context, hub Hub) error {
 // queueJoin holds an ourchive://join link for the join prompt. It never joins
 // by itself: the user confirms in the app's own UI.
 func (c *Core) queueJoin(hubRaw, invite string) error {
-	hubURL, err := NormalizeHubURL(hubRaw)
+	hubURL, err := hubaddr.Normalize(hubRaw)
 	if err != nil {
 		return err
 	}
@@ -445,7 +446,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 				writeJSONError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			hubURL, err := NormalizeHubURL(hubRaw)
+			hubURL, err := hubaddr.Normalize(hubRaw)
 			if err != nil {
 				writeJSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -509,7 +510,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 			err = c.hubs.SetIdentity(hub.ID, true)
 		}
 		if err == nil {
-			err = c.hubs.SetSession(hub.ID, sess.Token, sess.Expires)
+			err = c.sessions.Set(r.Context(), hub.URL, sess.Token, sess.Expires)
 		}
 		if err == nil {
 			err = c.hubs.SetActive(hub.ID)
@@ -538,7 +539,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 			writeJSONError(w, http.StatusNotFound, ErrUnknownHub.Error())
 			return
 		}
-		token, ok := c.hubs.Session(hub.ID)
+		token, ok := c.sessions.Token(r.Context(), hub.URL)
 		if !ok {
 			writeJSONError(w, http.StatusBadRequest, "sign in to "+hub.Name+" first, then link it")
 			return
@@ -549,7 +550,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 			return
 		}
 		_ = c.hubs.SetIdentity(hub.ID, true)
-		if err := c.hubs.SetSession(hub.ID, sess.Token, sess.Expires); err != nil {
+		if err := c.sessions.Set(r.Context(), hub.URL, sess.Token, sess.Expires); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -557,8 +558,8 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
-	// "Devices → Add a server" (phase 5 scaffold; no UI yet): look a server's pairing code up on a
-	// hub this identity is on, then approve it with a server certificate and a new device list.
+	// "Your devices → Add a server": look a server's pairing code up on a hub this identity is on,
+	// then approve it with a server certificate and a new device list.
 	pairingHub := func(w http.ResponseWriter, r *http.Request) (Hub, string, string, bool) {
 		hub, ok := c.hubs.Get(r.PathValue("id"))
 		if !ok {
@@ -570,7 +571,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 			writeJSONError(w, http.StatusBadRequest, "your identity isn't on "+hub.Name)
 			return Hub{}, "", "", false
 		}
-		token, ok := c.hubs.Session(hub.ID)
+		token, ok := c.sessions.Token(r.Context(), hub.URL)
 		if !ok {
 			writeJSONError(w, http.StatusBadRequest, "sign in to "+hub.Name+" first")
 			return Hub{}, "", "", false

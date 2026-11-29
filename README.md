@@ -173,7 +173,7 @@ ourchive/
 │   ├── agentstatus/                # Live per-hub connection state for the CLI, tray and UI
 │   ├── audit/                      # Tiered audit logging
 │   ├── auth/                       # Sessions, Argon2id, invites, ACLs, WebAuthn, OIDC
-│   ├── clientcore/                 # Desktop app backend: hub proxy, saved hubs/sessions, /_client bridge
+│   ├── clientcore/                 # Desktop app backend: saved hubs, /_client bridge, hub proxy front
 │   ├── clientidentity/             # The app's identity: file, unlock, Windows DPAPI, join, link, pairing
 │   ├── compute/                    # Hardware-accelerated ffmpeg + document/data converter
 │   ├── db/                         # SQLite WAL loader & embedded migrations (001–014)
@@ -183,6 +183,7 @@ ourchive/
 │   ├── hostservice/                # The background service's API over ipc (status, retry, subscribe)
 │   ├── hubaddr/                    # Hub address rules shared by app and agent (https except localhost)
 │   ├── hubidentity/                # Hub side of identities: hub key, sign-in, join, rosters, pairing
+│   ├── hubsession/                 # The app's hub sessions and the proxy that uses them (service or window)
 │   ├── identity/                   # Recovery phrase, key derivations, identity file, certs, device lists
 │   ├── ipc/                        # Per-user local socket protocol between service and front ends
 │   ├── prefs/                      # The app's preferences.toml (comments kept on write)

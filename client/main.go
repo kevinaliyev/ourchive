@@ -1,5 +1,7 @@
-// Command ourchive is the Ourchive desktop client: the hub web UI in a native window, a tray icon,
-// and (on desktop platforms) the contributor agent running in the same process.
+// Command ourchive is the Ourchive desktop client: the hub web UI in a native window and a tray
+// icon. On desktop platforms the same executable also runs as the background service
+// (`ourchive --service`) that shares this computer's folders and keeps the hub sessions; the
+// window starts it and drives it over the local socket.
 //
 // Closing the window hides it to the tray; the agent keeps contributing. Connection problems show
 // up as the tray icon's colour, a notification and a Retry item instead of a console window that
@@ -93,7 +95,8 @@ func main() {
 	defer contributor.stop()
 
 	core, err := clientcore.New(clientcore.Options{
-		StatePath:       filepath.Join(agentcore.ConfigDir(), "client", "state.json"),
+		StatePath:       appStatePath(),
+		Sessions:        contributor.sessions,
 		Version:         version,
 		Shell:           shell,
 		Agent:           contributor.agent,
@@ -211,6 +214,12 @@ func main() {
 		fatalf("the app window could not start: %v", err)
 	}
 	log.Print("ourchive client exiting normally")
+}
+
+// appStatePath is the window's saved hubs (state.json). Hub sessions sit beside it in
+// sessions.json (clientcore.SessionsPath), which the background service keeps when it runs.
+func appStatePath() string {
+	return filepath.Join(agentcore.ConfigDir(), "client", "state.json")
 }
 
 func isDeepLink(s string) bool {

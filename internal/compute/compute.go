@@ -251,7 +251,7 @@ func looksLikeFileList(path string) bool {
 	defer f.Close()
 	buf := make([]byte, 512)
 	n, _ := io.ReadFull(f, buf)
-	head := strings.ToLower(strings.TrimLeft(string(buf[:n]), string(rune(0xFEFF)) + " \t\r\n"))
+	head := strings.ToLower(strings.TrimLeft(string(buf[:n]), string(rune(0xFEFF))+" \t\r\n"))
 	for _, p := range []string{"#extm3u", "ffconcat", "<?xml", "<mpd", "#ext-x-", "[playlist]"} {
 		if strings.HasPrefix(head, p) {
 			return true

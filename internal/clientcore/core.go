@@ -4,9 +4,10 @@
 // front of those assets as an http.Handler and gives the bundled UI what being served by a hub
 // used to give it for free:
 //
-//   - /api/* and /downloads/* are reverse-proxied to the active hub, with that hub's session
-//     injected from the HubStore, so the UI's relative fetch("/api/…") calls work unchanged and
-//     the webview never holds hub cookies.
+//   - /api/* and /downloads/* are reverse-proxied to the active hub with that hub's session
+//     attached, so the UI's relative fetch("/api/…") calls work unchanged and the webview never
+//     holds hub cookies. Sessions and the proxy live in the background service when it runs
+//     (internal/hubsession), and in this process otherwise.
 //   - /_client/* is a small JSON bridge for things only the app can do: switch hubs, sign in
 //     through the system browser, save downloads with a native dialog, and drive the embedded
 //     contributor agent. The UI follows state changes by long-polling /_client/state.
@@ -32,6 +33,7 @@ import (
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/clientidentity"
+	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/identity"
 	"github.com/ourchive/ourchive/internal/prefs"
 )
@@ -91,8 +93,11 @@ type PlatformInfo struct {
 
 // Options configures New.
 type Options struct {
-	// StatePath is where saved hubs and sessions are persisted. Empty keeps them in memory.
+	// StatePath is where saved hubs are persisted. Empty keeps them in memory.
 	StatePath string
+	// Sessions holds the hub sessions and proxies /api calls with them: the background service's
+	// (hubsession.Remote). Nil keeps them in this process, in SessionsPath(StatePath).
+	Sessions hubsession.Sessions
 	// Version is the client's version string, shown in the UI.
 	Version string
 	Shell   Shell
@@ -111,7 +116,8 @@ type Options struct {
 	ContributorNote string
 	// HTTPClient is used for direct calls to hubs (health, sign-in exchange, downloads).
 	HTTPClient *http.Client
-	// Transport is used by the API proxy. Nil means a clone of http.DefaultTransport.
+	// Transport is used by the API proxy when Sessions is nil. Nil means a clone of
+	// http.DefaultTransport.
 	Transport http.RoundTripper
 	// IdentityDir holds this device's identity (identity.ourchive, device.secret, unlock.key).
 	// Empty turns identities off.
@@ -126,11 +132,11 @@ type Options struct {
 
 // Core is the client backend. Create it with New and mount Handler in front of the UI assets.
 type Core struct {
-	opts  Options
-	hubs  *HubStore
-	shell Shell
-	http  *http.Client
-	proxy http.Handler
+	opts     Options
+	hubs     *HubStore
+	sessions hubsession.Sessions
+	shell    Shell
+	http     *http.Client
 
 	// linking is set while linkHostsAsync runs, so unlock and enroll don't link twice at once.
 	linking atomic.Bool
@@ -225,23 +231,33 @@ func New(opts Options) (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
+	sessions := opts.Sessions
+	if sessions == nil {
+		store, err := hubsession.Open(SessionsPath(opts.StatePath))
+		if err != nil {
+			return nil, err
+		}
+		sessions = hubsession.NewLocal(store, hubsession.ProxyOptions{Transport: opts.Transport, ClientVersion: opts.Version})
+	}
 	httpClient := opts.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Core{
-		opts:    opts,
-		hubs:    hubs,
-		shell:   opts.Shell,
-		http:    httpClient,
-		hubInfo: map[string]HubInfo{},
-		signIns: map[string]pendingSignIn{},
-		subs:    map[int]chan struct{}{},
-		ctx:     ctx,
-		cancel:  cancel,
+		opts:     opts,
+		hubs:     hubs,
+		sessions: sessions,
+		shell:    opts.Shell,
+		http:     httpClient,
+		hubInfo:  map[string]HubInfo{},
+		signIns:  map[string]pendingSignIn{},
+		subs:     map[int]chan struct{}{},
+		ctx:      ctx,
+		cancel:   cancel,
 	}
-	c.proxy = c.newProxy()
+	sessions.SetHooks(hubsession.Hooks{Changed: c.changed, Unreachable: c.hubUnreachable})
+	c.moveLegacySessions()
 	if err := c.initIdentity(); err != nil {
 		cancel()
 		return nil, err
@@ -278,9 +294,6 @@ func (c *Core) Close() {
 	c.wg.Wait()
 }
 
-// Hubs exposes the hub store (for the shell's tray menu).
-func (c *Core) Hubs() *HubStore { return c.hubs }
-
 // Handler serves the bridge and the API proxy, and passes everything else to assets.
 func (c *Core) Handler(assets http.Handler) http.Handler { return c.Middleware(assets) }
 
@@ -311,7 +324,7 @@ func (c *Core) Middleware(next http.Handler) http.Handler {
 				capOpenRange(r, bufferedRangeCap)
 			}
 			restoreBodyLength(r)
-			c.proxy.ServeHTTP(w, r)
+			c.serveProxy(w, r)
 		default:
 			next.ServeHTTP(w, r)
 		}
@@ -432,8 +445,7 @@ func (c *Core) Snapshot() State {
 		Downloads:   []Download{},
 	}
 	for _, h := range c.hubs.List() {
-		_, signedIn := c.hubs.Session(h.ID)
-		v := HubView{Hub: h, Active: h.ID == active.ID, SignedIn: signedIn}
+		v := HubView{Hub: h, Active: h.ID == active.ID, SignedIn: c.sessions.SignedIn(h.URL)}
 		if c.ident != nil {
 			if c.ident.Unlocked() {
 				_, v.IdentityLinked = c.ident.MembershipByURL(h.URL)

@@ -119,17 +119,28 @@ and sends `Strict-Transport-Security` on requests that arrived over https.
 
 The app's background service (and `ourchive-agent run`) serve a per-user socket. On Linux and
 macOS it is `0600` and connections from another user ID are refused; on Windows it sits in
-`%LOCALAPPDATA%`, which only the user (and administrators) can reach. No secrets cross it: the
-identity, its password and keys stay in the window. `add-hub` only accepts configs in the agent's
+`%LOCALAPPDATA%`, which only the user (and administrators) can reach. The identity, its password
+and keys stay in the window and never cross it. `add-hub` only accepts configs in the agent's
 own hubs folder.
+
+The app's service also keeps the hub sessions and proxies the window's hub calls with them.
+- **What crosses the socket.** The window sends a session to the service once, after a sign-in
+  it made. It reads one back only for linking a hub, pairing a server and native downloads.
+- **The proxy's limits.** It forwards only `/api/` and `/downloads/` paths, and only to hub
+  addresses that pass the https-except-localhost rule.
+- **Who can use it.** Any process of the same user that can open the socket can make hub calls
+  with those sessions. That's no more than it could do before, by reading the session file.
+- **Internal headers.** The service removes any internal `X-Ourchive-Session` or
+  `X-Ourchive-Unreachable` header a hub sends, so a hub can't fake a sign-in or an outage.
 
 ## Desktop App
 
 The [desktop app](client.md) puts a local proxy and an `ourchive://` handler between the UI and the
 hub. Each has its own safeguards:
 
-- **Sessions stay out of the webview.** The proxy keeps each hub's session in a `0600` state file,
-  adds it to outbound requests and drops `Set-Cookie` from responses.
+- **Sessions stay out of the webview.** The proxy keeps each hub's session in a `0600` file
+  (`sessions.json`, held by the background service when it runs), adds it to outbound requests and
+  drops `Set-Cookie` from responses.
 - **No cross-origin use of the proxy.** The proxy strips the browser's `Origin`/`Sec-Fetch-*`
   headers, so the hub's own cross-site check can't see them. The app enforces it instead: requests
   marked `Sec-Fetch-Site: cross-site` or `same-site` are refused, and every proxied response gets

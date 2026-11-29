@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/ourchive/ourchive/internal/clientcore"
+	"github.com/ourchive/ourchive/internal/hubsession"
 )
 
 const isMobile = true
@@ -18,6 +19,8 @@ type contributor struct {
 	linkHost      clientcore.LinkHostFunc
 	approveFolder func(hubURL, path string) error
 	note          string
+	// sessions is always nil on phones: the window keeps its own hub sessions.
+	sessions hubsession.Sessions
 }
 
 func startContributor() *contributor {

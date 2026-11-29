@@ -24,6 +24,10 @@ sit at.
   executable, no window) and drives it over the local service socket. If the window crashes or is
   killed, the service keeps sharing, and the next window reconnects to it. If the service can't
   start, the window runs sharing itself, as before.
+- **Hub sessions live in the service too.** The service keeps them in `sessions.json` and makes
+  the window's hub calls with them, so the window holds no session of its own. Without the service
+  (it couldn't start, `ourchive-agent run` is sharing instead, or on phones), the window keeps the
+  same file itself.
 - **The window closes to the tray.** The window and the service keep running. **Quit Ourchive** in
   the tray stops both.
 - **The tray shows contributor status.** The icon is grey when nothing is enrolled, green when every
@@ -54,20 +58,25 @@ Both use the same per-hub configs in `~/.config/ourchive/hubs/`, so nothing need
 ## Architecture
 
 ```text
-┌──────────────────────────── Ourchive app (one process) ────────────────────────────┐
+┌──────────────────────────────── Ourchive app window ───────────────────────────────┐
 │                                                                                     │
 │  Native window (WebView2 / WKWebView / WebKitGTK)                                    │
 │   └─ bundled React UI (web/, built with --mode client)                               │
 │        │ fetch("/api/…")         │ fetch("/_client/…")                               │
 │        ▼                         ▼                                                   │
-│  internal/clientcore  ── reverse proxy ──► active hub (session injected)             │
-│        │                 bridge: hubs, browser sign-in, downloads, agent             │
-│        ▼                                                                             │
-│  internal/agentcore Runner ── WSS + yamux ──► each enrolled hub                      │
-│                                                                                     │
+│  internal/clientcore     bridge: hubs, browser sign-in, downloads, identity, agent   │
+│        │ /api, /downloads (local socket, HTTP)                                       │
 │  client/ (Wails v3): tray, window, notifications, dialogs, ourchive:// links         │
+└────────┼────────────────────────────────────────────────────────────────────────────┘
+         ▼
+┌──────────────────────── ourchive --service (no window) ────────────────────────────┐
+│  internal/hubsession  ── reverse proxy ──► active hub (session attached)           │
+│  internal/agentcore Runner ── WSS + yamux ──► each enrolled hub                     │
+│  internal/hostservice + internal/ipc: the local socket the window and CLI use       │
 └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Without the service, `internal/hubsession` and the `Runner` run inside the app process instead.
 
 - **`internal/agentcore`** is the agent's engine: enrollment, the tunnel, and a `Runner` that keeps
   every hub connected, parks hubs that run out of retries, and publishes per-hub status
@@ -75,9 +84,12 @@ Both use the same per-hub configs in `~/.config/ourchive/hubs/`, so nothing need
   app use it.
 - **`internal/clientcore`** is the app's backend and doesn't depend on any GUI toolkit. It is an
   `http.Handler` placed in front of the bundled UI:
-  - `/api/*` and `/downloads/*` are proxied to the **active hub**. The hub session is kept in
-    `~/.config/ourchive/client/state.json` (mode `0600`) and added to each request. `Set-Cookie`
-    responses update that file instead of reaching the webview.
+  - `/api/*` and `/downloads/*` are proxied to the **active hub**. The window checks the origin
+    and adjusts the request for the webview, then hands it to `internal/hubsession`: over the local
+    socket to the background service, or in-process without one. That attaches the hub session
+    kept in `~/.config/ourchive/client/sessions.json` (mode `0600`). `Set-Cookie` responses update
+    that file instead of reaching the webview. Saved hubs and the active hub stay in `state.json`
+    next to it.
   - `/_client/*` is a small JSON bridge: saved hubs, switching, browser sign-in, native save
     dialogs, agent retry and enrollment. The UI follows changes by long-polling
     `GET /_client/state?since=<version>`.

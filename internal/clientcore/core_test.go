@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,7 +21,8 @@ import (
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/handoff"
-	"github.com/ourchive/ourchive/internal/hubaddr"
+	"github.com/ourchive/ourchive/internal/hubsession"
+	"github.com/ourchive/ourchive/internal/ipc"
 )
 
 // ---- fakes ----
@@ -108,7 +110,7 @@ func newFakeHub(t *testing.T, apiVersion int) *fakeHub {
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "version": "0.3.0", "hub_name": "Test Hub", "api_version": apiVersion})
 	})
 	mux.HandleFunc("POST /api/auth/login", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "sid-password", Path: "/", HttpOnly: true, Expires: time.Now().Add(time.Hour)})
+		http.SetCookie(w, &http.Cookie{Name: hubsession.CookieName, Value: "sid-password", Path: "/", HttpOnly: true, Expires: time.Now().Add(time.Hour)})
 		http.SetCookie(w, &http.Cookie{Name: "unrelated", Value: "x"})
 		_, _ = io.WriteString(w, `{"user":{"id":"u1"}}`)
 	})
@@ -117,14 +119,14 @@ func newFakeHub(t *testing.T, apiVersion int) *fakeHub {
 		_ = json.NewEncoder(w).Encode(map[string]string{"body": string(b)})
 	})
 	mux.HandleFunc("POST /api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1})
+		http.SetCookie(w, &http.Cookie{Name: hubsession.CookieName, Value: "", Path: "/", MaxAge: -1})
 		_, _ = io.WriteString(w, `{}`)
 	})
 	mux.HandleFunc("GET /api/echo", func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		h.seen = r.Header.Clone()
 		h.mu.Unlock()
-		ck, _ := r.Cookie(sessionCookieName)
+		ck, _ := r.Cookie(hubsession.CookieName)
 		val := ""
 		if ck != nil {
 			val = ck.Value
@@ -160,7 +162,7 @@ func newFakeHub(t *testing.T, apiVersion int) *fakeHub {
 		http.ServeContent(w, r, "clip.mp4", time.Time{}, strings.NewReader(strings.Repeat("v", 20<<20)))
 	})
 	mux.HandleFunc("GET /api/vfs/file", func(w http.ResponseWriter, r *http.Request) {
-		if ck, _ := r.Cookie(sessionCookieName); ck == nil || ck.Value == "" {
+		if ck, _ := r.Cookie(hubsession.CookieName); ck == nil || ck.Value == "" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -180,7 +182,7 @@ func newFakeHub(t *testing.T, apiVersion int) *fakeHub {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"session_cookie": sessionCookieName, "session_token": "sid-browser",
+			"session_cookie": hubsession.CookieName, "session_token": "sid-browser",
 			"expires_at": time.Now().Add(time.Hour).UTC(),
 		})
 	})
@@ -207,8 +209,71 @@ type harness struct {
 
 func newHarness(t *testing.T, withAgent bool) *harness {
 	t.Helper()
+	return newHarnessVia(t, withAgent, false)
+}
+
+// serviceLink is the window's connection to a stand-in background service.
+type serviceLink struct {
+	client *ipc.Client
+	socket string
+}
+
+func (l *serviceLink) Call(ctx context.Context, method string, params, result any) error {
+	return l.client.Call(ctx, method, params, result)
+}
+
+func (l *serviceLink) DialProxy(ctx context.Context) (net.Conn, error) {
+	return ipc.DialUpgrade(ctx, l.socket, hubsession.MethodProxy)
+}
+
+// startSessionService runs the background service's session store and proxy on a socket of its
+// own, and returns the window's view of it.
+func startSessionService(t *testing.T, sessionsPath string) *hubsession.Remote {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "oc") // short: AF_UNIX paths are limited
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s.sock")
+	l, err := ipc.Listen(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := hubsession.Open(sessionsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := ipc.NewServer("stand-in", "test")
+	hubsession.Register(ctx, srv, store, hubsession.ProxyOptions{ClientVersion: "test"})
+	done := make(chan struct{})
+	go func() { _ = srv.Serve(ctx, l); close(done) }()
+	client, err := ipc.Dial(ctx, socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close(); cancel(); <-done })
+	remote := hubsession.NewRemote(&serviceLink{client: client, socket: socket})
+	if err := remote.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return remote
+}
+
+// bothWays runs a test with sessions in this process and in a stand-in background service.
+func bothWays(t *testing.T, run func(t *testing.T, viaService bool)) {
+	t.Run("in-process", func(t *testing.T) { run(t, false) })
+	t.Run("via-service", func(t *testing.T) { run(t, true) })
+}
+
+func newHarnessVia(t *testing.T, withAgent, viaService bool) *harness {
+	t.Helper()
 	h := &harness{shell: &fakeShell{saveTo: t.TempDir()}}
 	opts := Options{StatePath: filepath.Join(t.TempDir(), "client", "state.json"), Version: "test", Shell: h.shell}
+	if viaService {
+		opts.Sessions = startSessionService(t, filepath.Join(t.TempDir(), "sessions.json"))
+	}
 	if withAgent {
 		h.agent = newFakeAgent()
 		opts.Agent = h.agent
@@ -268,50 +333,52 @@ func (h *harness) addHub(t *testing.T, hubURL string) Hub {
 // ---- tests ----
 
 func TestProxyHoldsSessionLikeACookieJar(t *testing.T) {
-	hub := newFakeHub(t, APIVersion)
-	h := newHarness(t, false)
+	bothWays(t, func(t *testing.T, viaService bool) {
+		hub := newFakeHub(t, APIVersion)
+		h := newHarnessVia(t, false, viaService)
 
-	if resp, _ := h.do(t, http.MethodGet, "/api/echo", nil, nil); resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 before any hub is saved, got %d", resp.StatusCode)
-	}
-	saved := h.addHub(t, hub.URL+"/some/path?x=1")
-	if saved.URL != hub.URL || saved.Name != "Test Hub" {
-		t.Fatalf("hub should be normalized and named from /api/health, got %+v", saved)
-	}
+		if resp, _ := h.do(t, http.MethodGet, "/api/echo", nil, nil); resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("expected 503 before any hub is saved, got %d", resp.StatusCode)
+		}
+		saved := h.addHub(t, hub.URL+"/some/path?x=1")
+		if saved.URL != hub.URL || saved.Name != "Test Hub" {
+			t.Fatalf("hub should be normalized and named from /api/health, got %+v", saved)
+		}
 
-	resp, _ := h.do(t, http.MethodPost, "/api/auth/login", map[string]string{"identifier": "ru", "password": "pw"}, nil)
-	if resp.StatusCode != http.StatusOK || len(resp.Header.Values("Set-Cookie")) != 0 {
-		t.Fatalf("login must succeed without leaking cookies to the webview: %d %v", resp.StatusCode, resp.Header.Values("Set-Cookie"))
-	}
-	if tok, ok := h.core.hubs.Session(saved.ID); !ok || tok != "sid-password" {
-		t.Fatalf("expected session captured from Set-Cookie, got %q %v", tok, ok)
-	}
+		resp, _ := h.do(t, http.MethodPost, "/api/auth/login", map[string]string{"identifier": "ru", "password": "pw"}, nil)
+		if resp.StatusCode != http.StatusOK || len(resp.Header.Values("Set-Cookie")) != 0 {
+			t.Fatalf("login must succeed without leaking cookies to the webview: %d %v", resp.StatusCode, resp.Header.Values("Set-Cookie"))
+		}
+		if tok, ok := h.core.sessions.Token(context.Background(), saved.URL); !ok || tok != "sid-password" {
+			t.Fatalf("expected session captured from Set-Cookie, got %q %v", tok, ok)
+		}
 
-	_, data := h.do(t, http.MethodGet, "/api/echo", nil, map[string]string{
-		"Cookie": "ourchive_session=webview-forged", "Origin": "wails://wails", "Sec-Fetch-Site": "same-origin",
+		_, data := h.do(t, http.MethodGet, "/api/echo", nil, map[string]string{
+			"Cookie": "ourchive_session=webview-forged", "Origin": "wails://wails", "Sec-Fetch-Site": "same-origin",
+		})
+		var echo map[string]string
+		_ = json.Unmarshal(data, &echo)
+		if echo["session"] != "sid-password" {
+			t.Fatalf("proxy must send the stored session, not the webview's cookie; hub saw %q", echo["session"])
+		}
+		if u, _ := url.Parse(hub.URL); echo["host"] != u.Host {
+			t.Fatalf("Host header should be the hub's, got %q", echo["host"])
+		}
+		hub.mu.Lock()
+		seen := hub.seen
+		hub.mu.Unlock()
+		if seen.Get("Origin") != "" || seen.Get("Sec-Fetch-Site") != "" || seen.Get("X-Ourchive-Client") != "test" {
+			t.Fatalf("unexpected forwarded headers: %v", seen)
+		}
+
+		if !h.core.Snapshot().Hubs[0].SignedIn {
+			t.Fatalf("state should report the hub as signed in")
+		}
+		h.do(t, http.MethodPost, "/api/auth/logout", nil, nil)
+		if _, ok := h.core.sessions.Token(context.Background(), saved.URL); ok {
+			t.Fatalf("logout's expired cookie should clear the stored session")
+		}
 	})
-	var echo map[string]string
-	_ = json.Unmarshal(data, &echo)
-	if echo["session"] != "sid-password" {
-		t.Fatalf("proxy must send the stored session, not the webview's cookie; hub saw %q", echo["session"])
-	}
-	if u, _ := url.Parse(hub.URL); echo["host"] != u.Host {
-		t.Fatalf("Host header should be the hub's, got %q", echo["host"])
-	}
-	hub.mu.Lock()
-	seen := hub.seen
-	hub.mu.Unlock()
-	if seen.Get("Origin") != "" || seen.Get("Sec-Fetch-Site") != "" || seen.Get("X-Ourchive-Client") != "test" {
-		t.Fatalf("unexpected forwarded headers: %v", seen)
-	}
-
-	if !h.core.Snapshot().Hubs[0].SignedIn {
-		t.Fatalf("state should report the hub as signed in")
-	}
-	h.do(t, http.MethodPost, "/api/auth/logout", nil, nil)
-	if _, ok := h.core.hubs.Session(saved.ID); ok {
-		t.Fatalf("logout's expired cookie should clear the stored session")
-	}
 }
 
 func TestOriginChecksAndBridgeHeader(t *testing.T) {
@@ -345,128 +412,136 @@ func TestOriginChecksAndBridgeHeader(t *testing.T) {
 // ContentLength 0 with a body attached. httputil.ReverseProxy treats 0 as "no body" and would send
 // an empty request, which the hub rejects as "invalid JSON body".
 func TestProxyKeepsBodiesWhenWebViewOmitsContentLength(t *testing.T) {
-	hub := newFakeHub(t, APIVersion)
-	h := newHarness(t, false)
-	h.addHub(t, hub.URL)
-	handler := h.core.Handler(http.NotFoundHandler())
+	bothWays(t, func(t *testing.T, viaService bool) {
+		hub := newFakeHub(t, APIVersion)
+		h := newHarnessVia(t, false, viaService)
+		h.addHub(t, hub.URL)
+		handler := h.core.Handler(http.NotFoundHandler())
 
-	send := func(body io.Reader) string {
-		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/api/body-echo", body)
-		req.ContentLength = 0 // what the webview's request looks like
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+		send := func(body io.Reader) string {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodPost, "/api/body-echo", body)
+			req.ContentLength = 0 // what the webview's request looks like
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+			}
+			var out map[string]string
+			_ = json.Unmarshal(rec.Body.Bytes(), &out)
+			return out["body"]
 		}
-		var out map[string]string
-		_ = json.Unmarshal(rec.Body.Bytes(), &out)
-		return out["body"]
-	}
 
-	payload := `{"identifier":"ru","password":"pw"}`
-	if got := send(io.NopCloser(strings.NewReader(payload))); got != payload {
-		t.Fatalf("hub received %q, want the login body", got)
-	}
-	big := strings.Repeat("x", 3<<20)
-	if got := send(io.NopCloser(strings.NewReader(big))); got != big {
-		t.Fatalf("large body was altered: got %d bytes, want %d", len(got), len(big))
-	}
-	if got := send(http.NoBody); got != "" {
-		t.Fatalf("an empty POST must stay empty, hub received %q", got)
-	}
-	if got := send(io.NopCloser(strings.NewReader(""))); got != "" {
-		t.Fatalf("an empty streamed POST must stay empty, hub received %q", got)
-	}
+		payload := `{"identifier":"ru","password":"pw"}`
+		if got := send(io.NopCloser(strings.NewReader(payload))); got != payload {
+			t.Fatalf("hub received %q, want the login body", got)
+		}
+		big := strings.Repeat("x", 3<<20)
+		if got := send(io.NopCloser(strings.NewReader(big))); got != big {
+			t.Fatalf("large body was altered: got %d bytes, want %d", len(got), len(big))
+		}
+		if got := send(http.NoBody); got != "" {
+			t.Fatalf("an empty POST must stay empty, hub received %q", got)
+		}
+		if got := send(io.NopCloser(strings.NewReader(""))); got != "" {
+			t.Fatalf("an empty streamed POST must stay empty, hub received %q", got)
+		}
+	})
 }
 
 func TestProxyRewritesRedirectsAndSandboxesDocuments(t *testing.T) {
-	hub := newFakeHub(t, APIVersion)
-	h := newHarness(t, false)
-	h.addHub(t, hub.URL)
+	bothWays(t, func(t *testing.T, viaService bool) {
+		hub := newFakeHub(t, APIVersion)
+		h := newHarnessVia(t, false, viaService)
+		h.addHub(t, hub.URL)
 
-	resp, _ := h.do(t, http.MethodGet, "/api/redirect", nil, nil)
-	if loc := resp.Header.Get("Location"); loc != "/?auth_error=nope" {
-		t.Fatalf("same-hub redirect should become relative, got %q", loc)
-	}
-	resp, _ = h.do(t, http.MethodGet, "/api/idp", nil, nil)
-	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, "https://idp.example.com/") {
-		t.Fatalf("foreign redirect must be left alone, got %q", loc)
-	}
-	resp, _ = h.do(t, http.MethodGet, "/api/page", nil, nil)
-	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
-		t.Fatalf("hub HTML must be sandboxed in the app origin, got CSP %q", csp)
-	}
-	resp, _ = h.do(t, http.MethodGet, "/api/page-permissive", nil, nil)
-	if csp := resp.Header.Get("Content-Security-Policy"); csp != "default-src 'none'; sandbox" {
-		t.Fatalf("a hub's own policy must be replaced by the sandbox, got CSP %q", csp)
-	}
+		resp, _ := h.do(t, http.MethodGet, "/api/redirect", nil, nil)
+		if loc := resp.Header.Get("Location"); loc != "/?auth_error=nope" {
+			t.Fatalf("same-hub redirect should become relative, got %q", loc)
+		}
+		resp, _ = h.do(t, http.MethodGet, "/api/idp", nil, nil)
+		if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, "https://idp.example.com/") {
+			t.Fatalf("foreign redirect must be left alone, got %q", loc)
+		}
+		resp, _ = h.do(t, http.MethodGet, "/api/page", nil, nil)
+		if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
+			t.Fatalf("hub HTML must be sandboxed in the app origin, got CSP %q", csp)
+		}
+		resp, _ = h.do(t, http.MethodGet, "/api/page-permissive", nil, nil)
+		if csp := resp.Header.Get("Content-Security-Policy"); csp != "default-src 'none'; sandbox" {
+			t.Fatalf("a hub's own policy must be replaced by the sandbox, got CSP %q", csp)
+		}
+	})
 }
 
 func TestProxyStreamsServerSentEvents(t *testing.T) {
-	hub := newFakeHub(t, APIVersion)
-	h := newHarness(t, false)
-	h.addHub(t, hub.URL)
+	bothWays(t, func(t *testing.T, viaService bool) {
+		hub := newFakeHub(t, APIVersion)
+		h := newHarnessVia(t, false, viaService)
+		h.addHub(t, hub.URL)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.app.URL+"/api/events", nil)
-	req.Header.Set("Accept", "text/event-stream")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	line, err := bufio.NewReader(resp.Body).ReadString('\n')
-	if err != nil || line != "event: hello\n" {
-		t.Fatalf("expected the first SSE event while the stream is still open, got %q (%v)", line, err)
-	}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.app.URL+"/api/events", nil)
+		req.Header.Set("Accept", "text/event-stream")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		line, err := bufio.NewReader(resp.Body).ReadString('\n')
+		if err != nil || line != "event: hello\n" {
+			t.Fatalf("expected the first SSE event while the stream is still open, got %q (%v)", line, err)
+		}
+	})
 }
 
 func TestBrowserSignInHandoff(t *testing.T) {
-	hub := newFakeHub(t, APIVersion)
-	h := newHarness(t, false)
-	saved := h.addHub(t, hub.URL)
+	bothWays(t, func(t *testing.T, viaService bool) {
+		hub := newFakeHub(t, APIVersion)
+		h := newHarnessVia(t, false, viaService)
+		saved := h.addHub(t, hub.URL)
 
-	if resp, data := h.do(t, http.MethodPost, "/_client/hubs/"+saved.ID+"/sign-in", nil, bridge); resp.StatusCode != http.StatusOK {
-		t.Fatalf("sign-in: %d %s", resp.StatusCode, data)
-	}
-	opened, err := url.Parse(h.shell.lastOpened())
-	if err != nil || !strings.HasPrefix(opened.String(), hub.URL+"/?") {
-		t.Fatalf("expected the hub to open in the browser, got %q", h.shell.lastOpened())
-	}
-	challenge, state := opened.Query().Get("client_auth"), opened.Query().Get("client_state")
-	if !handoff.ValidChallenge(challenge) || !handoff.ValidState(state) {
-		t.Fatalf("browser URL must carry a valid challenge and state: %q", opened)
-	}
-	if !h.core.Snapshot().SignIn.Pending {
-		t.Fatalf("state should show a pending sign-in")
-	}
-	hub.mu.Lock()
-	hub.challenge = challenge
-	hub.mu.Unlock()
-
-	if err := h.core.HandleDeepLink("ourchive://auth?code=good-code&state=forged-state-000000"); err == nil {
-		t.Fatalf("a link with an unknown state must be rejected")
-	}
-	if err := h.core.HandleDeepLink("ourchive://auth?code=good-code&state=" + state); err != nil {
-		t.Fatalf("HandleDeepLink: %v", err)
-	}
-	if tok, ok := h.core.hubs.Session(saved.ID); !ok || tok != "sid-browser" {
-		t.Fatalf("expected browser session stored, got %q", tok)
-	}
-	if st := h.core.Snapshot().SignIn; st.Pending || st.Error != "" {
-		t.Fatalf("sign-in should be complete, got %+v", st)
-	}
-	if err := h.core.HandleDeepLink("ourchive://auth?code=good-code&state=" + state); err == nil {
-		t.Fatalf("a sign-in link must only work once")
-	}
-	for _, bad := range []string{"https://evil.example/auth", "ourchive://launch-missiles", "ourchive://enroll?hub=x&token=y"} {
-		if err := h.core.HandleDeepLink(bad); err == nil {
-			t.Fatalf("HandleDeepLink(%q) should fail", bad)
+		if resp, data := h.do(t, http.MethodPost, "/_client/hubs/"+saved.ID+"/sign-in", nil, bridge); resp.StatusCode != http.StatusOK {
+			t.Fatalf("sign-in: %d %s", resp.StatusCode, data)
 		}
-	}
+		opened, err := url.Parse(h.shell.lastOpened())
+		if err != nil || !strings.HasPrefix(opened.String(), hub.URL+"/?") {
+			t.Fatalf("expected the hub to open in the browser, got %q", h.shell.lastOpened())
+		}
+		challenge, state := opened.Query().Get("client_auth"), opened.Query().Get("client_state")
+		if !handoff.ValidChallenge(challenge) || !handoff.ValidState(state) {
+			t.Fatalf("browser URL must carry a valid challenge and state: %q", opened)
+		}
+		if !h.core.Snapshot().SignIn.Pending {
+			t.Fatalf("state should show a pending sign-in")
+		}
+		hub.mu.Lock()
+		hub.challenge = challenge
+		hub.mu.Unlock()
+
+		if err := h.core.HandleDeepLink("ourchive://auth?code=good-code&state=forged-state-000000"); err == nil {
+			t.Fatalf("a link with an unknown state must be rejected")
+		}
+		if err := h.core.HandleDeepLink("ourchive://auth?code=good-code&state=" + state); err != nil {
+			t.Fatalf("HandleDeepLink: %v", err)
+		}
+		if tok, ok := h.core.sessions.Token(context.Background(), saved.URL); !ok || tok != "sid-browser" {
+			t.Fatalf("expected browser session stored, got %q", tok)
+		}
+		if st := h.core.Snapshot().SignIn; st.Pending || st.Error != "" {
+			t.Fatalf("sign-in should be complete, got %+v", st)
+		}
+		if err := h.core.HandleDeepLink("ourchive://auth?code=good-code&state=" + state); err == nil {
+			t.Fatalf("a sign-in link must only work once")
+		}
+		for _, bad := range []string{"https://evil.example/auth", "ourchive://launch-missiles", "ourchive://enroll?hub=x&token=y"} {
+			if err := h.core.HandleDeepLink(bad); err == nil {
+				t.Fatalf("HandleDeepLink(%q) should fail", bad)
+			}
+		}
+	})
 }
 
 func TestOpenLinkOnlyShowsTheWindow(t *testing.T) {
@@ -553,47 +628,49 @@ func TestContributorUnsupportedBuild(t *testing.T) {
 }
 
 func TestDownloadSavesThroughNativeDialog(t *testing.T) {
-	hub := newFakeHub(t, APIVersion)
-	h := newHarness(t, false)
-	h.addHub(t, hub.URL)
-	h.do(t, http.MethodPost, "/api/auth/login", map[string]string{}, nil)
+	bothWays(t, func(t *testing.T, viaService bool) {
+		hub := newFakeHub(t, APIVersion)
+		h := newHarnessVia(t, false, viaService)
+		h.addHub(t, hub.URL)
+		h.do(t, http.MethodPost, "/api/auth/login", map[string]string{}, nil)
 
-	if _, err := h.core.StartDownload("https://evil.example/x", "x"); err == nil {
-		t.Fatalf("absolute URLs must be refused")
-	}
-	d, err := h.core.StartDownload("/api/vfs/file", "../../notes.txt")
-	if err != nil || d == nil {
-		t.Fatalf("StartDownload: %v", err)
-	}
-	want := filepath.Join(h.shell.saveTo, "notes.txt")
-	if d.Path != want {
-		t.Fatalf("suggested name must be reduced to a base name: %q", d.Path)
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		st := h.core.Snapshot().Downloads
-		if len(st) == 1 && st[0].State != "running" {
-			if st[0].State != "done" || st[0].Bytes != 11 {
-				t.Fatalf("download ended badly: %+v", st[0])
+		if _, err := h.core.StartDownload("https://evil.example/x", "x"); err == nil {
+			t.Fatalf("absolute URLs must be refused")
+		}
+		d, err := h.core.StartDownload("/api/vfs/file", "../../notes.txt")
+		if err != nil || d == nil {
+			t.Fatalf("StartDownload: %v", err)
+		}
+		want := filepath.Join(h.shell.saveTo, "notes.txt")
+		if d.Path != want {
+			t.Fatalf("suggested name must be reduced to a base name: %q", d.Path)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			st := h.core.Snapshot().Downloads
+			if len(st) == 1 && st[0].State != "running" {
+				if st[0].State != "done" || st[0].Bytes != 11 {
+					t.Fatalf("download ended badly: %+v", st[0])
+				}
+				break
 			}
-			break
+			if time.Now().After(deadline) {
+				t.Fatalf("download did not finish: %+v", st)
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("download did not finish: %+v", st)
+		if data, _ := os.ReadFile(want); string(data) != "hello world" {
+			t.Fatalf("unexpected file contents %q", data)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if data, _ := os.ReadFile(want); string(data) != "hello world" {
-		t.Fatalf("unexpected file contents %q", data)
-	}
-	if matches, _ := filepath.Glob(filepath.Join(h.shell.saveTo, "*.part")); len(matches) != 0 {
-		t.Fatalf("temporary files left behind: %v", matches)
-	}
+		if matches, _ := filepath.Glob(filepath.Join(h.shell.saveTo, "*.part")); len(matches) != 0 {
+			t.Fatalf("temporary files left behind: %v", matches)
+		}
 
-	h.shell.cancelDl = true
-	if d, err := h.core.StartDownload("/api/vfs/file", "x"); d != nil || err != nil {
-		t.Fatalf("cancelled dialog should be a no-op, got %+v %v", d, err)
-	}
+		h.shell.cancelDl = true
+		if d, err := h.core.StartDownload("/api/vfs/file", "x"); d != nil || err != nil {
+			t.Fatalf("cancelled dialog should be a no-op, got %+v %v", d, err)
+		}
+	})
 }
 
 func TestHubStorePersistsPrivately(t *testing.T) {
@@ -613,7 +690,6 @@ func TestHubStorePersistsPrivately(t *testing.T) {
 	if _, err := s.Add("", "ftp://nope"); err == nil {
 		t.Fatalf("non-http schemes must be rejected")
 	}
-	_ = s.SetSession(b.ID, "tok", time.Now().Add(time.Hour))
 	_ = s.SetActive(b.ID)
 
 	reopened, err := OpenHubStore(path)
@@ -623,22 +699,64 @@ func TestHubStorePersistsPrivately(t *testing.T) {
 	if act, _ := reopened.Active(); act.ID != b.ID {
 		t.Fatalf("active hub not persisted")
 	}
-	if tok, ok := reopened.Session(b.ID); !ok || tok != "tok" {
-		t.Fatalf("session not persisted")
-	}
 	if runtime.GOOS != "windows" {
 		info, _ := os.Stat(path)
 		if info.Mode().Perm() != 0o600 {
-			t.Fatalf("state file holds session tokens and must be 0600, got %v", info.Mode().Perm())
+			t.Fatalf("state file must be 0600, got %v", info.Mode().Perm())
 		}
 	}
 	_ = reopened.Remove(b.ID)
 	if act, _ := reopened.Active(); act.ID != a.ID {
 		t.Fatalf("removing the active hub should fall back to another")
 	}
-	if _, ok := reopened.Session(b.ID); ok {
-		t.Fatalf("removing a hub must drop its session")
-	}
+}
+
+// Versions before sessions.json kept sessions in state.json. They move to the session store on
+// start (the service's, or this process's) and leave state.json.
+func TestLegacySessionsMoveOutOfStateFile(t *testing.T) {
+	bothWays(t, func(t *testing.T, viaService bool) {
+		dir := t.TempDir()
+		statePath := filepath.Join(dir, "client", "state.json")
+		_ = os.MkdirAll(filepath.Dir(statePath), 0o700)
+		legacy := map[string]any{
+			"hubs":   []map[string]any{{"id": "archive.example.com", "name": "Archive", "url": "https://archive.example.com"}},
+			"active": "archive.example.com",
+			"sessions": map[string]any{
+				"archive.example.com": map[string]any{"token": "sid-old", "expires": time.Now().Add(time.Hour).UTC()},
+				"forgotten.example":   map[string]any{"token": "sid-orphan"},
+			},
+		}
+		data, _ := json.Marshal(legacy)
+		if err := os.WriteFile(statePath, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		opts := Options{StatePath: statePath, Version: "test", Shell: &fakeShell{}}
+		sessionsPath := SessionsPath(statePath)
+		if viaService {
+			sessionsPath = filepath.Join(dir, "service", "sessions.json")
+			opts.Sessions = startSessionService(t, sessionsPath)
+		}
+		core, err := New(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(core.Close)
+
+		if tok, ok := core.sessions.Token(context.Background(), "https://archive.example.com"); !ok || tok != "sid-old" {
+			t.Fatalf("the saved session should have moved, got %q %v", tok, ok)
+		}
+		if !core.Snapshot().Hubs[0].SignedIn {
+			t.Fatalf("the hub should show as signed in after the move")
+		}
+		after, _ := os.ReadFile(statePath)
+		if strings.Contains(string(after), "sid-old") || strings.Contains(string(after), "sid-orphan") {
+			t.Fatalf("state.json must not keep session tokens after the move: %s", after)
+		}
+		moved, _ := os.ReadFile(sessionsPath)
+		if !strings.Contains(string(moved), "sid-old") || strings.Contains(string(moved), "sid-orphan") {
+			t.Fatalf("sessions.json should hold the saved hub's session only: %s", moved)
+		}
+	})
 }
 
 func TestStateLongPoll(t *testing.T) {
@@ -753,75 +871,47 @@ func TestEventStreamsRefusedWhereWebviewCannotStream(t *testing.T) {
 }
 
 func TestOpenRangesAreChunkedWhereWebviewBuffers(t *testing.T) {
-	hub := newFakeHub(t, APIVersion)
-	h := newHarness(t, false)
-	h.addHub(t, hub.URL)
+	bothWays(t, func(t *testing.T, viaService bool) {
+		hub := newFakeHub(t, APIVersion)
+		h := newHarnessVia(t, false, viaService)
+		h.addHub(t, hub.URL)
 
-	get := func(w http.ResponseWriter, rng string) *httptest.ResponseRecorder {
+		get := func(w http.ResponseWriter, rng string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodGet, "/api/vfs/video", nil)
+			req.Header.Set("Range", rng)
+			rec := w.(*httptest.ResponseRecorder)
+			h.core.Middleware(http.NotFoundHandler()).ServeHTTP(w, req)
+			return rec
+		}
+
+		// Buffered (WebView2-like): "bytes=0-" of a 20 MiB file comes back as one 8 MiB chunk.
+		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/vfs/video", nil)
-		req.Header.Set("Range", rng)
-		rec := w.(*httptest.ResponseRecorder)
-		h.core.Middleware(http.NotFoundHandler()).ServeHTTP(w, req)
-		return rec
-	}
-
-	// Buffered (WebView2-like): "bytes=0-" of a 20 MiB file comes back as one 8 MiB chunk.
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/vfs/video", nil)
-	req.Header.Set("Range", "bytes=0-")
-	h.core.Middleware(http.NotFoundHandler()).ServeHTTP(bufferedWriter{rec}, req)
-	if rec.Code != http.StatusPartialContent || rec.Body.Len() != bufferedRangeCap {
-		t.Fatalf("expected an 8 MiB 206 chunk, got %d with %d bytes", rec.Code, rec.Body.Len())
-	}
-	if cr := rec.Header().Get("Content-Range"); cr != fmt.Sprintf("bytes 0-%d/%d", bufferedRangeCap-1, 20<<20) {
-		t.Fatalf("unexpected Content-Range %q", cr)
-	}
-
-	// Streaming webviews pass the range through untouched.
-	rec = get(httptest.NewRecorder(), "bytes=0-")
-	if rec.Body.Len() != 20<<20 {
-		t.Fatalf("streaming writer should get the whole open range, got %d bytes", rec.Body.Len())
-	}
-
-	// Explicit and multi-part ranges are never rewritten.
-	for _, spec := range []string{"bytes=0-99", "bytes=-500", "bytes=0-1,5-9", "items=0-"} {
-		r := httptest.NewRequest(http.MethodGet, "/x", nil)
-		r.Header.Set("Range", spec)
-		capOpenRange(r, bufferedRangeCap)
-		if got := r.Header.Get("Range"); got != spec {
-			t.Fatalf("capOpenRange(%q) rewrote it to %q", spec, got)
+		req.Header.Set("Range", "bytes=0-")
+		h.core.Middleware(http.NotFoundHandler()).ServeHTTP(bufferedWriter{rec}, req)
+		if rec.Code != http.StatusPartialContent || rec.Body.Len() != bufferedRangeCap {
+			t.Fatalf("expected an 8 MiB 206 chunk, got %d with %d bytes", rec.Code, rec.Body.Len())
 		}
-	}
-}
+		if cr := rec.Header().Get("Content-Range"); cr != fmt.Sprintf("bytes 0-%d/%d", bufferedRangeCap-1, 20<<20) {
+			t.Fatalf("unexpected Content-Range %q", cr)
+		}
 
-func TestNormalizeHubURLDefaultsToHTTPOnlyOnThisComputer(t *testing.T) {
-	cases := map[string]string{
-		"localhost:5174":         "http://localhost:5174",
-		"LOCALHOST:8080/":        "http://localhost:8080",
-		"127.0.0.1:8080":         "http://127.0.0.1:8080",
-		"[::1]:8080":             "http://[::1]:8080",
-		"hub.localhost":          "http://hub.localhost",
-		"https://localhost:8443": "https://localhost:8443",
-		"archive.example.com":    "https://archive.example.com",
-		"192.168.1.20:8080":      "https://192.168.1.20:8080",
-		"localhost.example.com":  "https://localhost.example.com",
-	}
-	for in, want := range cases {
-		got, err := NormalizeHubURL(in)
-		if err != nil || got != want {
-			t.Errorf("NormalizeHubURL(%q) = %q, %v; want %q", in, got, err, want)
+		// Streaming webviews pass the range through untouched.
+		rec = get(httptest.NewRecorder(), "bytes=0-")
+		if rec.Body.Len() != 20<<20 {
+			t.Fatalf("streaming writer should get the whole open range, got %d bytes", rec.Body.Len())
 		}
-	}
-	// Plain http anywhere else is refused unless explicitly allowed for testing.
-	for _, in := range []string{"http://nas.lan:8080", "http://192.168.1.20:8080", "http://archive.example.com"} {
-		if got, err := NormalizeHubURL(in); !errors.Is(err, hubaddr.ErrInsecure) {
-			t.Errorf("NormalizeHubURL(%q) = %q, %v; want ErrInsecure", in, got, err)
+
+		// Explicit and multi-part ranges are never rewritten.
+		for _, spec := range []string{"bytes=0-99", "bytes=-500", "bytes=0-1,5-9", "items=0-"} {
+			r := httptest.NewRequest(http.MethodGet, "/x", nil)
+			r.Header.Set("Range", spec)
+			capOpenRange(r, bufferedRangeCap)
+			if got := r.Header.Get("Range"); got != spec {
+				t.Fatalf("capOpenRange(%q) rewrote it to %q", spec, got)
+			}
 		}
-	}
-	t.Setenv(hubaddr.AllowInsecureEnv, "1")
-	if got, err := NormalizeHubURL("http://nas.lan:8080"); err != nil || got != "http://nas.lan:8080" {
-		t.Errorf("with %s=1: %q, %v", hubaddr.AllowInsecureEnv, got, err)
-	}
+	})
 }
 
 func TestOpenLinkSwitchesToOrSuggestsTheHub(t *testing.T) {

@@ -93,8 +93,8 @@ func connectAndServe(
 		mountsCopy := make([]protocol.FolderMount, len(cfg.Mounts))
 		copy(mountsCopy, cfg.Mounts)
 		return vfs.ConfigSnapshot{
-			Paused:        cfg.Paused,
-			ReadOnly:      cfg.ReadOnly,
+			Paused:   cfg.Paused,
+			ReadOnly: cfg.ReadOnly,
 			// This hub's share of the device-wide cap, if one is set.
 			UploadCapMbps: effectiveUploadCap(cfg.HubURL, cfg.UploadCapMbps),
 			Mounts:        mountsCopy,

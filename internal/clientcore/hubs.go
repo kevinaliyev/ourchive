@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/hubaddr"
+	"github.com/ourchive/ourchive/internal/hubsession"
 )
 
 // Hub is a hub the user has saved in the client.
@@ -31,13 +32,14 @@ type storedSession struct {
 }
 
 type storeFile struct {
-	Hubs     []Hub                    `json:"hubs"`
-	Active   string                   `json:"active,omitempty"`
+	Hubs   []Hub  `json:"hubs"`
+	Active string `json:"active,omitempty"`
+	// Sessions, by hub ID, are what versions before sessions.json kept here. They are moved to
+	// the session store (hubsession) on start and removed.
 	Sessions map[string]storedSession `json:"sessions,omitempty"`
 }
 
-// HubStore persists saved hubs, the active hub and one session per hub. Sessions play the role a
-// browser's cookie jar would: the webview never sees them, the proxy injects them.
+// HubStore persists saved hubs and the active hub (state.json). Hub sessions live in hubsession.
 type HubStore struct {
 	mu   sync.Mutex
 	path string
@@ -51,7 +53,7 @@ var ErrUnknownHub = errors.New("unknown hub")
 // OpenHubStore loads path, or starts empty if it does not exist yet. An empty path keeps
 // everything in memory (tests).
 func OpenHubStore(path string) (*HubStore, error) {
-	s := &HubStore{path: path, now: time.Now, st: storeFile{Sessions: map[string]storedSession{}}}
+	s := &HubStore{path: path, now: time.Now}
 	if path == "" {
 		return s, nil
 	}
@@ -65,40 +67,7 @@ func OpenHubStore(path string) (*HubStore, error) {
 	if err := json.Unmarshal(data, &s.st); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if s.st.Sessions == nil {
-		s.st.Sessions = map[string]storedSession{}
-	}
 	return s, nil
-}
-
-// NormalizeHubURL validates a user-entered hub address and reduces it to scheme://host[:port].
-// A bare host defaults to https.
-func NormalizeHubURL(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", errors.New("hub address is required")
-	}
-	if !strings.Contains(raw, "://") {
-		// A bare address means https, except on this computer: a hub or Vite dev server on
-		// localhost speaks plain http, and loopback traffic never leaves the machine.
-		scheme := "https://"
-		if u, err := url.Parse("https://" + raw); err == nil && hubaddr.IsLoopbackHost(u.Hostname()) {
-			scheme = "http://"
-		}
-		raw = scheme + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", fmt.Errorf("invalid hub address: %w", err)
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if err := hubaddr.CheckTransport(u); err != nil {
-		return "", err
-	}
-	if u.Host == "" || u.User != nil {
-		return "", errors.New("invalid hub address")
-	}
-	return scheme + "://" + strings.ToLower(u.Host), nil
 }
 
 // hubID derives a stable ID from a normalized hub URL.
@@ -135,7 +104,7 @@ func (s *HubStore) Get(id string) (Hub, bool) {
 
 // FindByURL returns the saved hub with this address, if any.
 func (s *HubStore) FindByURL(rawURL string) (Hub, bool) {
-	norm, err := NormalizeHubURL(rawURL)
+	norm, err := hubaddr.Normalize(rawURL)
 	if err != nil {
 		return Hub{}, false
 	}
@@ -154,7 +123,7 @@ func (s *HubStore) getLocked(id string) (Hub, bool) {
 // Add saves a hub (or returns the existing one with the same address). The first hub saved
 // becomes active.
 func (s *HubStore) Add(name, rawURL string) (Hub, error) {
-	norm, err := NormalizeHubURL(rawURL)
+	norm, err := hubaddr.Normalize(rawURL)
 	if err != nil {
 		return Hub{}, err
 	}
@@ -197,7 +166,8 @@ func (s *HubStore) Rename(id, name string) error {
 	return ErrUnknownHub
 }
 
-// Remove forgets a hub and its session. If it was active, the next saved hub becomes active.
+// Remove forgets a hub (the caller clears its session). If it was active, the next saved hub
+// becomes active.
 func (s *HubStore) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -259,43 +229,28 @@ func (s *HubStore) Active() (Hub, bool) {
 	return s.getLocked(s.st.Active)
 }
 
-// Session returns the unexpired session token for a hub.
-func (s *HubStore) Session(id string) (string, bool) {
+// legacySessions returns the sessions versions before sessions.json kept in this file, for
+// saved hubs.
+func (s *HubStore) legacySessions() []hubsession.Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess, ok := s.st.Sessions[id]
-	if !ok || sess.Token == "" {
-		return "", false
+	var out []hubsession.Entry
+	for id, sess := range s.st.Sessions {
+		if h, ok := s.getLocked(id); ok && sess.Token != "" {
+			out = append(out, hubsession.Entry{HubURL: h.URL, Token: sess.Token, Expires: sess.Expires})
+		}
 	}
-	if !sess.Expires.IsZero() && s.now().After(sess.Expires) {
-		return "", false
-	}
-	return sess.Token, true
+	return out
 }
 
-// SetSession stores the session token for a hub. A zero expiry means "until the hub rejects it".
-func (s *HubStore) SetSession(id, token string, expires time.Time) error {
+// dropLegacySessions removes those sessions from this file once they have moved.
+func (s *HubStore) dropLegacySessions() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.getLocked(id); !ok {
-		return ErrUnknownHub
-	}
-	cur, had := s.st.Sessions[id]
-	if had && cur.Token == token && cur.Expires.Equal(expires) {
+	if len(s.st.Sessions) == 0 {
 		return nil
 	}
-	s.st.Sessions[id] = storedSession{Token: token, Expires: expires.UTC()}
-	return s.saveLocked()
-}
-
-// ClearSession forgets a hub's session.
-func (s *HubStore) ClearSession(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.st.Sessions[id]; !ok {
-		return nil
-	}
-	delete(s.st.Sessions, id)
+	s.st.Sessions = nil
 	return s.saveLocked()
 }
 
@@ -315,7 +270,8 @@ func (s *HubStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	// os.CreateTemp creates the file with mode 0600, so the session tokens stay owner-only.
+	// os.CreateTemp creates the file with mode 0600: it held session tokens before sessions.json,
+	// and may until they have moved.
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	if _, err := tmp.Write(data); err != nil {

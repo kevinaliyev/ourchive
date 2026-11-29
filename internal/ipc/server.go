@@ -15,17 +15,22 @@ import (
 // subscription) until c.Context() is done, which happens when the front end disconnects.
 type Handler func(ctx context.Context, c *Conn, params json.RawMessage) (any, error)
 
+// UpgradeHandler takes over a connection switched to another protocol (see HandleUpgrade). It
+// runs until it is done with conn or ctx ends; the connection is closed when it returns.
+type UpgradeHandler func(ctx context.Context, conn net.Conn)
+
 // Server dispatches requests on accepted connections to registered handlers.
 type Server struct {
 	name, version string
 
 	mu       sync.RWMutex
 	handlers map[string]Handler
+	upgrades map[string]UpgradeHandler
 }
 
 // NewServer returns a server that answers "hello" with name and version.
 func NewServer(name, version string) *Server {
-	s := &Server{name: name, version: version, handlers: map[string]Handler{}}
+	s := &Server{name: name, version: version, handlers: map[string]Handler{}, upgrades: map[string]UpgradeHandler{}}
 	s.Handle("hello", func(context.Context, *Conn, json.RawMessage) (any, error) {
 		return Hello{Protocol: ProtocolVersion, Service: s.name, Version: s.version, PID: os.Getpid()}, nil
 	})
@@ -37,6 +42,15 @@ func (s *Server) Handle(method string, h Handler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.handlers[method] = h
+}
+
+// HandleUpgrade registers method as a switch to another protocol: the server answers
+// {"ok": true} and hands the rest of the connection to h. Nothing else is served on that
+// connection. The service's hub proxy uses it to carry HTTP.
+func (s *Server) HandleUpgrade(method string, h UpgradeHandler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.upgrades[method] = h
 }
 
 // Serve accepts connections until ctx is done or l fails. It closes l when it returns.
@@ -101,16 +115,39 @@ func (s *Server) serveConn(parent context.Context, nc net.Conn) {
 		_ = nc.Close()
 	}()
 	c := &Conn{ctx: ctx, enc: json.NewEncoder(nc)}
-	sc := bufio.NewScanner(nc)
-	sc.Buffer(make([]byte, 0, 64<<10), MaxMessage)
-	for sc.Scan() {
+	r := bufio.NewReaderSize(nc, 64<<10)
+	for {
+		line, err := readLine(r, MaxMessage)
+		if err != nil {
+			if errors.Is(err, errTooLong) {
+				_ = c.write(frame{Error: &Error{Code: CodeBadRequest, Message: "message too long"}})
+			}
+			return
+		}
 		var req Request
-		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+		if err := json.Unmarshal(line, &req); err != nil {
 			_ = c.write(frame{Error: &Error{Code: CodeBadRequest, Message: "invalid JSON"}})
 			continue
 		}
+		if up := s.upgrade(req); up != nil {
+			if err := c.write(frame{ID: req.ID, Result: json.RawMessage(`{"ok":true}`)}); err != nil {
+				return
+			}
+			up(ctx, &bufferedConn{Conn: nc, r: r})
+			return
+		}
 		_ = c.write(s.call(ctx, c, req))
 	}
+}
+
+// upgrade returns the handler when req switches protocols.
+func (s *Server) upgrade(req Request) UpgradeHandler {
+	if req.V != ProtocolVersion {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.upgrades[req.Method]
 }
 
 func (s *Server) call(ctx context.Context, c *Conn, req Request) frame {

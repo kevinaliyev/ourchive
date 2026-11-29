@@ -8,29 +8,35 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
+	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/ipc"
 )
 
-// remoteAgent is the window's view of the background service: it implements clientcore.Agent
-// over the local socket. Status comes from the service's live "status" events; when the service
-// goes away it is started again and the subscription resumes.
+// remoteAgent is the window's connection to the background service. It implements
+// clientcore.Agent over the local socket, and is the hubsession.Link the window's hub sessions
+// use. Status comes from the service's live "status" events; when the service goes away it is
+// started again, the subscription resumes and onConnect runs.
 type remoteAgent struct {
 	board  *agentstatus.Board
 	socket string
+	// onConnect runs after each reconnect (not the first connection, which the caller set up).
+	onConnect func(context.Context)
 
 	mu     sync.Mutex
 	client *ipc.Client
 	hello  ipc.Hello
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	done   chan struct{}
+	ctx     context.Context
+	cancel  context.CancelFunc
+	started sync.Once
+	done    chan struct{}
 }
 
 // connectService returns a connection to the background service, starting it (or replacing an
@@ -105,11 +111,21 @@ func sameVersion(a, b string) bool {
 	return strings.TrimPrefix(strings.TrimSpace(a), "v") == strings.TrimPrefix(strings.TrimSpace(b), "v")
 }
 
+// newRemoteAgent wraps a connection made by connectService. Call start to follow it.
 func newRemoteAgent(c *ipc.Client, hello ipc.Hello, socket string) *remoteAgent {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &remoteAgent{board: agentstatus.NewBoard(), socket: socket, client: c, hello: hello, ctx: ctx, cancel: cancel, done: make(chan struct{})}
-	go a.loop()
-	return a
+	return &remoteAgent{board: agentstatus.NewBoard(), socket: socket, client: c, hello: hello, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+}
+
+// start follows the service's status, reconnecting when it drops.
+func (a *remoteAgent) start() { a.started.Do(func() { go a.loop() }) }
+
+// ownService reports whether the app's own background service answers, rather than
+// `ourchive-agent run`.
+func (a *remoteAgent) ownService() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.hello.Service == serviceName
 }
 
 // loop keeps one subscription alive, reconnecting (and restarting the service) when it drops.
@@ -138,6 +154,9 @@ func (a *remoteAgent) loop() {
 			a.client, a.hello, c = nc, hello, nc
 			a.mu.Unlock()
 			log.Printf("connected to the background service (%s %s, pid %d)", hello.Service, hello.Version, hello.PID)
+			if a.onConnect != nil {
+				a.onConnect(a.ctx)
+			}
 		}
 		backoff = time.Second
 		a.follow(c)
@@ -194,15 +213,27 @@ func (a *remoteAgent) apply(snap []agentstatus.HubStatus) {
 }
 
 func (a *remoteAgent) call(method string, params, result any) error {
+	return a.Call(a.ctx, method, params, result)
+}
+
+// Call invokes a service method on the current connection, within 10 seconds.
+func (a *remoteAgent) Call(ctx context.Context, method string, params, result any) error {
 	a.mu.Lock()
 	c := a.client
 	a.mu.Unlock()
 	if c == nil {
 		return errors.New("the background service isn't connected yet; try again in a moment")
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return c.Call(ctx, method, params, result)
+}
+
+// DialProxy opens a connection to the service's hub proxy (hubsession.Remote's transport).
+func (a *remoteAgent) DialProxy(ctx context.Context) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return ipc.DialUpgrade(ctx, a.socket, hubsession.MethodProxy)
 }
 
 func (a *remoteAgent) Status() []agentstatus.HubStatus { return a.board.Snapshot() }
@@ -244,5 +275,7 @@ func (a *remoteAgent) close(stopService bool) {
 		}
 		_ = c.Close()
 	}
+	// If start was never called, mark the loop as done so this doesn't wait for it.
+	a.started.Do(func() { close(a.done) })
 	<-a.done
 }

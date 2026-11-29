@@ -6,14 +6,19 @@
 //	response  {"id":7,"result":{…}}  or  {"id":7,"error":{"code":"…","message":"…"}}
 //	event     {"event":"status","data":{…}}   (pushed by the service, e.g. after "subscribe")
 //
+// A request can also switch its connection to another protocol (Server.HandleUpgrade,
+// DialUpgrade); the service's hub proxy carries HTTP that way.
+//
 // Access control is the socket's location: a directory only the user can open, and a 0600 socket
 // where the OS honours file modes.
 package ipc
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -133,3 +138,37 @@ func Listen(path string) (net.Listener, error) {
 	}
 	return l, nil
 }
+
+// errTooLong is returned by readLine for a line over the limit.
+var errTooLong = errors.New("ipc: message too long")
+
+// readLine reads one newline-terminated message of at most max bytes, without the newline. A last
+// message without a newline is returned before io.EOF.
+func readLine(r *bufio.Reader, max int) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(line)+len(chunk) > max+1 {
+			return nil, errTooLong
+		}
+		line = append(line, chunk...)
+		switch {
+		case err == nil:
+			return line[:len(line)-1], nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		case errors.Is(err, io.EOF) && len(line) > 0:
+			return line, nil
+		default:
+			return nil, err
+		}
+	}
+}
+
+// bufferedConn is a connection whose first bytes may already sit in r, after a protocol switch.
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
