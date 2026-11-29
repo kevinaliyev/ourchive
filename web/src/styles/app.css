@@ -2745,6 +2745,26 @@ input[type="checkbox"][switch]:focus-visible {
   gap: var(--sp-2);
 }
 
+/* The app's first-run screen has to fit the compact window (420×680) without scrolling. */
+.client-welcome {
+  padding-block: var(--sp-4);
+}
+
+.client-welcome .modal-actions > .btn,
+.client-welcome .identity-choices > .btn {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 480px) {
+  /* A card inside a window this narrow only costs width and height. */
+  .client-welcome .auth-card {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+}
+
 .identity-step-title {
   margin: 0;
   outline: none;

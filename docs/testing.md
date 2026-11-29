@@ -78,7 +78,7 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
    - It is refused with a message about https.
    - With `OURCHIVE_ALLOW_INSECURE_HUBS=1` set before starting the app, it is allowed.
 7. **Icon.** At 100%, 125% and 150% display scaling, the title bar, taskbar and Alt+Tab show the Ourchive mark, crisp at small sizes.
-8. **First-run screen layout.** Known issue: empty space beside "Add hub" and an unneeded scrollbar in the narrow window.
+8. **First-run screen layout.** With no hubs added, "Connect to your archive" fits the 420×680 window without a scrollbar, and "Add hub" spans the full width.
 
 ### Command-line agent
 

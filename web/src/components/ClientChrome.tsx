@@ -323,7 +323,7 @@ function AddHubForm({
 function ClientWelcome() {
   const st = useClientState();
   return (
-    <div className="auth-stage">
+    <div className="auth-stage client-welcome">
       <div className="auth-card card">
         <div className="auth-brand">
           <span className="brand-mark" aria-hidden="true">
