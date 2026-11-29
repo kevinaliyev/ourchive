@@ -36,18 +36,18 @@ type TagSummary struct {
 }
 
 type TreeItem struct {
-	ID         string              `json:"id"`
-	TagID      string              `json:"tag_id"`
-	TagSlug    string              `json:"tag_slug"`
-	NodeID     string              `json:"node_id"`
-	NodeName   string              `json:"node_name"`
-	NodeStatus protocol.NodeStatus `json:"node_status"`
+	ID         string                `json:"id"`
+	TagID      string                `json:"tag_id"`
+	TagSlug    string                `json:"tag_slug"`
+	NodeID     string                `json:"node_id"`
+	NodeName   string                `json:"node_name"`
+	NodeStatus protocol.NodeStatus   `json:"node_status"`
 	Traffic    protocol.TrafficStats `json:"traffic"`
-	MountID    string              `json:"mount_id"`
-	MountName  string              `json:"mount_name"`
-	RelPath    string              `json:"rel_path"`
-	IsDir      bool                `json:"is_dir"`
-	CreatedAt  string              `json:"created_at"`
+	MountID    string                `json:"mount_id"`
+	MountName  string                `json:"mount_name"`
+	RelPath    string                `json:"rel_path"`
+	IsDir      bool                  `json:"is_dir"`
+	CreatedAt  string                `json:"created_at"`
 }
 
 type TagStore struct {

@@ -43,8 +43,8 @@ type OIDCManager struct {
 	settings *settings.Store
 	httpCli  *http.Client
 
-	mu       sync.Mutex
-	states   map[string]oidcState
+	mu        sync.Mutex
+	states    map[string]oidcState
 	discCache map[string]oidcDiscovery
 }
 

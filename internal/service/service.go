@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	taskName       = "OurchiveAgent"
-	winRunRegPath  = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+	taskName      = "OurchiveAgent"
+	winRunRegPath = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 )
 
 // Install registers the agent binary to start silently on user login (no admin/UAC required).
