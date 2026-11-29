@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ourchive/ourchive/internal/vfs"
 )
 
 // Status is a mount's or file's health, as reported to the user and (fields only) to hubs.
@@ -36,7 +38,7 @@ const (
 )
 
 // MarkerName is the hidden file in each shared folder.
-const MarkerName = ".ourchive-mount"
+const MarkerName = vfs.MountMarkerName
 
 // Marker is the content of MarkerName.
 type Marker struct {

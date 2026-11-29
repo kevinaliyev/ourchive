@@ -339,7 +339,7 @@ func (s *AgentServer) handleList(w http.ResponseWriter, r *http.Request) {
 	entries := make([]protocol.FileEntry, 0, len(dirEntries))
 	for _, de := range dirEntries {
 		name := de.Name()
-		if strings.HasSuffix(name, partFileSuffix) {
+		if strings.HasSuffix(name, partFileSuffix) || name == MountMarkerName {
 			continue
 		}
 		info, err := de.Info()

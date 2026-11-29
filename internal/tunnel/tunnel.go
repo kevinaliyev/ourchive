@@ -473,7 +473,33 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 				UPDATE nodes SET status = ?, os = ?, arch = ?, capabilities_json = ?, last_seen_at = ?
 				WHERE id = ?
 			`, status, env.Manifest.OS, env.Manifest.Arch, string(capsJSON), nowStr, nodeID)
+			b.recordMountHealth(nodeID, env.Manifest.Mounts)
 		}
+	}
+}
+
+// mountHealthStatuses are the statuses an agent may report (design §11).
+var mountHealthStatuses = map[string]bool{"ok": true, "unavailable": true, "missing": true, "replaced": true, "moved": true, "changed": true}
+
+// recordMountHealth stores the host-health status the agent reported for each of its mounts.
+// status_changed_at moves only when the status changes, so "missing since" survives heartbeats.
+// Older agents report no health, and unknown values are ignored.
+func (b *Broker) recordMountHealth(nodeID string, mounts []protocol.FolderMount) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, m := range mounts {
+		if !mountHealthStatuses[m.Health] {
+			continue
+		}
+		detail := m.HealthDetail
+		if len(detail) > 300 {
+			detail = detail[:300]
+		}
+		// SET expressions see the row as it was, so the CASE compares against the old status.
+		_, _ = b.store.DB.Exec(`
+			UPDATE mounts SET status = ?, status_detail = ?,
+				status_changed_at = CASE WHEN status != ? OR status_changed_at IS NULL THEN ? ELSE status_changed_at END
+			WHERE id = ? AND node_id = ?
+		`, m.Health, detail, m.Health, now, m.ID, nodeID)
 	}
 }
 
@@ -551,7 +577,7 @@ func (b *Broker) HTTPClientForNode(nodeID string) (*http.Client, error) {
 
 func (b *Broker) ListMounts(ctx context.Context, nodeID string) ([]protocol.FolderMount, error) {
 	rows, err := b.store.DB.QueryContext(ctx,
-		`SELECT id, name, local_path, kind, visibility, enabled, allow_sync FROM mounts WHERE node_id = ? ORDER BY created_at ASC`, nodeID,
+		`SELECT id, name, local_path, kind, visibility, enabled, allow_sync, status, status_detail FROM mounts WHERE node_id = ? ORDER BY created_at ASC`, nodeID,
 	)
 	if err != nil {
 		return nil, err
@@ -561,7 +587,7 @@ func (b *Broker) ListMounts(ctx context.Context, nodeID string) ([]protocol.Fold
 	for rows.Next() {
 		var m protocol.FolderMount
 		var en, syncInt int
-		if err := rows.Scan(&m.ID, &m.Name, &m.LocalPath, &m.Kind, &m.Visibility, &en, &syncInt); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.LocalPath, &m.Kind, &m.Visibility, &en, &syncInt, &m.Health, &m.HealthDetail); err != nil {
 			return nil, err
 		}
 		if m.Kind == "" {
@@ -653,6 +679,10 @@ func (b *Broker) ListNodesForUser(ctx context.Context, currentUser *auth.User) (
 					nv.Mounts[j].Rejected = lm.Rejected
 					nv.Mounts[j].RejectMsg = lm.RejectMsg
 					nv.Mounts[j].TotalBytes = lm.TotalBytes
+					if lm.Health != "" {
+						nv.Mounts[j].Health = lm.Health
+						nv.Mounts[j].HealthDetail = lm.HealthDetail
+					}
 				}
 			}
 		} else {

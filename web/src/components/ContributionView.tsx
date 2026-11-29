@@ -4,7 +4,7 @@
  */
 import { FormEvent, useState } from "react";
 import { Check, Copy, Cpu, FilePlus2, FolderOpen, FolderPlus, Lock, Microchip, Monitor, Plus, Shield, Trash2 } from "lucide-react";
-import { api, EnrollTokenResponse, FolderMount, formatMbps, MemberSummary, NodeView, ShareAccessLevel, ShareUserRule } from "../api";
+import { api, EnrollTokenResponse, FolderMount, formatMbps, MemberSummary, mountHealthLabel, NodeView, ShareAccessLevel, ShareUserRule } from "../api";
 import { enrollDeepLink, isClient } from "../platform";
 import { AddServerDialog, DevicesCard, ThisComputerCard } from "./ClientChrome";
 import { GetApp } from "./GetApp";
@@ -513,6 +513,11 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                                 </span>
                               )}
                               {m.rejected && <span className="reject-badge">{m.reject_msg || "Path unavailable"}</span>}
+                              {!m.rejected && m.health && m.health !== "ok" && (
+                                <span className="reject-badge" title={m.health_detail || undefined}>
+                                  {mountHealthLabel[m.health] ?? m.health}
+                                </span>
+                              )}
                             </div>
                             <div className="mount-path mono">{m.local_path}</div>
                           </div>

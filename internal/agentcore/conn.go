@@ -178,7 +178,7 @@ func buildManifest(cfg *AgentConfig, compute protocol.ComputeCapabilities, upBps
 		OS:          runtime.GOOS,
 		Arch:        runtime.GOARCH,
 		Status:      status,
-		Mounts:      validateMounts(cfg.Mounts, cfg.AllowedBaseDirs),
+		Mounts:      withHealth(validateMounts(cfg.Mounts, cfg.AllowedBaseDirs), cfg.ReadOnly),
 		Compute:     comp,
 		Traffic: protocol.TrafficStats{
 			UploadBps:     upBps,

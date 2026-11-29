@@ -21,6 +21,10 @@ import (
 
 const partFileSuffix = ".ourchive.part"
 
+// MountMarkerName is host health's marker file in the root of each shared folder
+// (hosthealth.MarkerName). Listings hide it, like partial downloads.
+const MountMarkerName = ".ourchive-mount"
+
 type p2pOfferRequest struct {
 	SDP               string   `json:"sdp"`
 	STUNServers       []string `json:"stun_servers"`

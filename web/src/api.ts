@@ -120,7 +120,19 @@ export interface FolderMount {
   total_bytes?: number;
   rejected?: boolean;
   reject_msg?: string;
+  /** Host health of the mount root, as the hosting machine last reported it. */
+  health?: "ok" | "unavailable" | "missing" | "replaced" | "moved" | "changed";
+  health_detail?: string;
 }
+
+/** Short labels for a mount's host-health status (design §11). */
+export const mountHealthLabel: Record<string, string> = {
+  unavailable: "Drive unavailable",
+  missing: "Folder missing",
+  replaced: "Different folder",
+  moved: "Moved",
+  changed: "Changed",
+};
 
 export interface SyncSubscription {
   id: string;

@@ -28,7 +28,7 @@ Use `go test . ./internal/...` there instead.
 | Transport rules | `internal/hubaddr`, `internal/clientcore`, `internal/agentcore`, `cmd/hub/headers_test.go` | `http://` only for this computer, the `OURCHIVE_ALLOW_INSECURE_HUBS` override, enroll refusing plain http, HSTS only over https |
 | App backend | `internal/clientcore` | Hub proxy, sessions, the bridge's header check, deep links, `ourchive://open?hub=` switching to or suggesting a hub |
 | Local service socket | `internal/ipc`, `internal/hostservice` | Calls, errors, pushed events, refusing a second service, replacing a stale socket, status/retry/subscribe over the socket |
-| Host health | `internal/hosthealth` | Every status (ok, unavailable, missing, replaced, changed), markers, the grace rule, the event log, reading a real volume ID |
+| Host health | `internal/hosthealth`, `internal/agentcore/health_test.go`, `internal/tunnel/health_test.go` | Every status (ok, unavailable, missing, replaced, changed), markers, the grace rule, the event log, reading a real volume ID. The agent marks a healthy folder once (never when read-only) and reports the status in its manifest; the hub stores it, keeps "since" across repeats and ignores unknown values |
 | Usage | `internal/usage`, `cmd/hub/usage_routes_test.go` | Per-hub, per-day totals with save and reload; splitting a device cap; "my hosts" lists only your own machines |
 | Agent engine | `internal/agentcore` | Enrollment, the tunnel, reconnecting after the hub drops it, parking after max retries, the instance lock on Windows |
 | Desktop tray | `client/internal/trayui` | Status icons and tooltip text, including refused machines |
@@ -84,6 +84,16 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 8. **Top bar.** On every page, the ↑/↓ traffic sits in the top bar next to your account menu; its tooltip names the hub, its version and how many machines are connected. The page header has no "<hub> connected" tag. Below 960 px wide the traffic hides. With the hub stopped, the top bar shows "<hub> offline".
 9. **Versions.** The bottom of the account menu shows "Hub v…" on the website, and "App v… · Hub v…" in the app (local builds say "dev build"). Run an app built with `-ldflags "-X main.version=v0.0.1"` against a dev hub: the menu says "Versions differ", and a dismissible notice names both versions.
 10. **First-run screen layout.** With no hubs added, "Connect to your archive" fits the 420×680 window without a scrollbar, and "Add hub" spans the full width.
+
+### Host health
+
+1. Share a folder from a USB drive or a second partition. After the next heartbeat (about 10 seconds), the folder holds a hidden `.ourchive-mount` file, and the hub's Explorer listing doesn't show it.
+2. Unplug the drive. Within about 10 seconds, Contribution shows "Drive unavailable" on that folder, with the detail as its tooltip. Plug it back in and the badge goes away.
+3. Rename the shared folder. It shows "Folder missing". Rename it back and it's fine again.
+4. Point a second share at the same folder. That share shows "Different folder", because the marker belongs to the first share.
+5. On a read-only machine (`--read-only`), no marker is written, but statuses still show.
+
+Nothing is removed in any of these cases. The actions (confirm removal, relink, accept change) come with the Host health page.
 
 ### Command-line agent
 
