@@ -870,6 +870,8 @@ export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; o
   const [busy, setBusy] = useState<string | null>(null);
   const unlocked = st?.identity?.state === "unlocked";
   const hubId = hub?.identity_linked ? hub.id : undefined;
+  // This computer's own sharing, once it signs in with a key from the identity.
+  const hostKey = st && hub ? st.agent.find((a) => a.hub_url === hub.url)?.public_key : undefined;
 
   useEffect(() => {
     setDevices(null);
@@ -890,14 +892,15 @@ export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; o
   async function remove(d: IdentityDevice) {
     if (!hub) return;
     const what = d.kind === "server" ? "server" : "device";
-    if (
-      !window.confirm(
-        `Remove ${what} "${d.name || "unnamed"}" from ${hub.name}?\n\nIt's signed out of ${hub.name}` +
+    const message =
+      d.pubkey === hostKey
+        ? `"${d.name || "This computer"}" is this computer's own sharing on ${hub.name}.\n\n` +
+          "Removing it stops this computer sharing its folders there until you reconnect it from This computer. " +
+          "Nothing on this computer is deleted."
+        : `Remove ${what} "${d.name || "unnamed"}" from ${hub.name}?\n\nIt's signed out of ${hub.name}` +
           (d.kind === "server" ? " and stops sharing its folders there." : ".") +
-          " Nothing on it is deleted, and you can pair or add it again later.",
-      )
-    )
-      return;
+          " Nothing on it is deleted, and you can pair or add it again later.";
+    if (!window.confirm(message)) return;
     setBusy(d.pubkey);
     setError(null);
     try {
@@ -928,7 +931,8 @@ export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; o
             <li key={d.pubkey}>
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                 <span>
-                  <strong>{d.name || "unnamed"}</strong> · {d.kind === "server" ? "Server" : "App"}
+                  <strong>{d.name || "unnamed"}</strong> ·{" "}
+                  {d.pubkey === hostKey ? "This computer's sharing" : d.kind === "server" ? "Server" : "App"}
                   {d.this && " · this app"}
                 </span>
                 <span className="field-hint mono">{d.fingerprint}</span>

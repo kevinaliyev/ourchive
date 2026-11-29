@@ -24,6 +24,8 @@ export type AgentSummary = "none" | "ok" | "degraded" | "failed";
 export interface AgentHubStatus {
   hub_url: string;
   node_id?: string;
+  /** This computer's key for that hub (base64); matches its host in the device list. */
+  public_key?: string;
   display_name?: string;
   state: AgentState;
   failures: number;

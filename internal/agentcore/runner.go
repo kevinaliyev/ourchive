@@ -262,6 +262,7 @@ func (r *Runner) publishIdle(w *worker) {
 	r.board.Update(w.hubURL, func(h *agentstatus.HubStatus) {
 		*h = agentstatus.HubStatus{
 			NodeID:      w.cfg.NodeID,
+			PublicKey:   w.cfg.PublicKey,
 			DisplayName: w.cfg.DisplayName,
 			State:       agentstatus.StateIdle,
 			MaxRetries:  r.opts.MaxRetries,

@@ -38,8 +38,11 @@ const (
 
 // HubStatus is a point-in-time view of one hub connection.
 type HubStatus struct {
-	HubURL         string     `json:"hub_url"`
-	NodeID         string     `json:"node_id,omitempty"`
+	HubURL string `json:"hub_url"`
+	NodeID string `json:"node_id,omitempty"`
+	// PublicKey is the machine's key for this hub (base64), so the app can recognize its own
+	// host in the identity's device list.
+	PublicKey      string     `json:"public_key,omitempty"`
 	DisplayName    string     `json:"display_name,omitempty"`
 	State          State      `json:"state"`
 	Failures       int        `json:"failures"`

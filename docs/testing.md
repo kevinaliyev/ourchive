@@ -115,7 +115,7 @@ Nothing is removed automatically in any of these cases. Relink and accept-change
 
 1. **This computer.** With this computer contributing to a hub through a token, from before this change, unlock your identity in the app.
    - Within a few seconds the app log (`client.log`) says "this computer now signs in to … with a key from your identity".
-   - Your devices lists this computer's machine name as a Server.
+   - Your devices lists it as "<machine name> · This computer's sharing". Its Remove warning says it's this computer's own sharing.
    - Nothing reconnects, and the shared folders stay.
 2. Restart and unlock again: nothing more happens, because the key is already linked.
 3. **Remove** that Server in Your devices. "This computer" becomes refused. Unlocking again does **not** bring it back.
