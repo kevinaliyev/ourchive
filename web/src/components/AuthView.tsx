@@ -56,7 +56,6 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeysAvailable, setPasskeysAvailable] = useState(false);
   const [oidcProviders, setOidcProviders] = useState<{ id: string; name: string }[]>([]);
-  const [hubHasPasskeys, setHubHasPasskeys] = useState(false);
   const abortConditionalRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -69,7 +68,6 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
       ([srv, caps]) => {
         if (!active) return;
         setOidcProviders(srv.providers || []);
-        setHubHasPasskeys(Boolean(srv.passkeys_enabled));
         setPasskeysAvailable(Boolean(srv.passkeys_enabled && caps.supported));
       },
     );
@@ -159,6 +157,9 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
     }
   }
 
+  // The app signs in through the browser first: passkeys and SSO only work on the hub's website.
+  const appBrowserSignIn = isClient && initialized && mode === "login";
+
   return (
     <div className="auth-stage">
       <div className="auth-card card">
@@ -183,12 +184,23 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
             ? "Create the first Host Admin account for this Ourchive instance."
             : mode === "invite"
               ? "Registration is invite-only. Enter your key to create an account."
-              : "Use your email or username and password to access shared nodes."}
+              : appBrowserSignIn
+                ? "Sign in once and the app stays signed in to this hub."
+                : "Use your email or username and password to access shared nodes."}
         </p>
         {notice && (
           <div className="user-flyout-meta" role="status" style={{ marginBottom: 16 }}>
             {notice}
           </div>
+        )}
+
+        {appBrowserSignIn && (
+          <>
+            <BrowserSignInButton />
+            <div className="or-divider" role="separator">
+              <span>or use this hub&apos;s password</span>
+            </div>
+          </>
         )}
 
         <form className="form-stack" onSubmit={handleSubmit}>
@@ -243,7 +255,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
                 name="username"
                 type="text"
                 autoComplete="username webauthn"
-                autoFocus
+                autoFocus={!appBrowserSignIn}
                 aria-describedby="signin-heading"
                 spellCheck={false}
                 enterKeyHint="next"
@@ -342,7 +354,12 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary" disabled={busy} style={{ height: 38, marginTop: 4 }}>
+          <button
+            type="submit"
+            className={appBrowserSignIn ? "btn" : "btn btn-primary"}
+            disabled={busy}
+            style={{ height: 38, marginTop: 4 }}
+          >
             {busy
               ? "Working…"
               : !initialized
@@ -363,11 +380,6 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
               <Fingerprint size={14} strokeWidth={1.6} />
               <span>{passkeyBusy ? "Waiting for passkey…" : "Sign in with passkey"}</span>
             </button>
-          )}
-
-          {/* Passkeys and SSO only work on the hub's own website, so the app signs in through the browser. */}
-          {isClient && initialized && mode === "login" && (
-            <BrowserSignInButton hasSSO={hubHasPasskeys || oidcProviders.length > 0} />
           )}
 
           {!isClient && initialized && oidcProviders.length > 0 && (

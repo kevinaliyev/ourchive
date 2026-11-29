@@ -2841,3 +2841,31 @@ input[type="checkbox"][switch]:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* App sign-in: "Sign in with your browser" above the password form. */
+.browser-signin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.browser-signin .btn {
+  height: 38px;
+  justify-content: center;
+}
+
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-5) 0 var(--sp-4);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.or-divider::before,
+.or-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border-hairline);
+}

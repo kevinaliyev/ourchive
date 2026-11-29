@@ -360,8 +360,12 @@ function ClientWelcome() {
 
 // ---- Browser sign-in (AuthView in the client build) ----
 
-/** Replaces passkey and SSO buttons, which only work on the hub's own website. */
-export function BrowserSignInButton({ hasSSO }: { hasSSO: boolean }) {
+/**
+ * The app's main way to sign in, shown above the password form. It opens the hub's website in the
+ * browser, where an existing sign-in (password, passkey or SSO) approves the app in one step. Passkey
+ * and SSO buttons only work on the hub's own website, so this replaces them.
+ */
+export function BrowserSignInButton() {
   const st = useClientState();
   const hub = activeClientHub();
   const [error, setError] = useState<string | null>(null);
@@ -369,14 +373,15 @@ export function BrowserSignInButton({ hasSSO }: { hasSSO: boolean }) {
   const pending = st?.sign_in?.pending && st.sign_in.hub_id === hub.id;
   const failed = st?.sign_in && !st.sign_in.pending && st.sign_in.hub_id === hub.id ? st.sign_in.error : undefined;
   const ident = st?.identity;
+  const identityFirst = !!(hub.identity_linked && ident);
+  const host = hub.url.replace(/^https?:\/\//, "");
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {hub.identity_linked && ident && (
+    <div className="browser-signin">
+      {identityFirst && (
         <button
           type="button"
           className="btn btn-primary"
-          style={{ height: 36, justifyContent: "center" }}
           onClick={() => {
             setError(null);
             if (ident.state !== "unlocked") {
@@ -392,17 +397,21 @@ export function BrowserSignInButton({ hasSSO }: { hasSSO: boolean }) {
       )}
       <button
         type="button"
-        className="btn"
-        style={{ height: 36, justifyContent: "center" }}
+        className={identityFirst ? "btn" : "btn btn-primary"}
+        aria-describedby="browser-signin-hint"
         onClick={() => {
           setError(null);
           clientBridge.signInWithBrowser(hub.id).catch((err) => setError(errorText(err, "Could not open your browser")));
         }}
       >
         <Globe size={14} strokeWidth={1.6} />
-        <span>{hasSSO ? "Use a passkey or SSO in your browser" : "Sign in with your browser"}</span>
+        <span>{pending ? "Open your browser again" : "Sign in with your browser"}</span>
       </button>
-      {pending && <span className="field-hint">Finish signing in in your browser, then come back here.</span>}
+      <span id="browser-signin-hint" className="field-hint">
+        {pending
+          ? `Approve the app on ${host} in your browser, then come back here.`
+          : `Opens ${host} in your browser. If you're already signed in there, you only need to approve the app. Passkeys and SSO work there too.`}
+      </span>
       {(error || failed) && (
         <div className="alert-error" role="alert">
           {error || failed}

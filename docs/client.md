@@ -123,7 +123,9 @@ changes.
 the resulting session.
 
 **Passkeys and SSO** are tied to the hub's web address, so they can't run inside the app's window.
-**Sign in with your browser** uses a handoff instead:
+**Sign in with your browser** uses a handoff instead. It's the app's main sign-in button, above the
+password form, because a browser that's already signed in to the hub only has to approve the app.
+"Sign in with your identity" comes first on hubs the identity is linked to. The handoff works like this:
 
 1. The app creates a random PKCE verifier and opens
    `https://<hub>/?client_auth=<S256 challenge>&client_state=<state>` in the system browser.
