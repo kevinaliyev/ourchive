@@ -71,6 +71,7 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
    - Known issue: the window may not come to the front on its own.
 3. **Connect this computer.** On Contribution, the "This computer" card connects it in the app with no command. "Connect another machine" is the secondary button, and its dialog (the install command) says it's for machines without the app.
    - Typing the name of one of your offline machines preselects "Reconnect <name>". After reconnecting, the machine keeps its shared folders.
+   - **Another account.** Contribute this computer as one account, then sign in to the same hub in the app as a second account that has never contributed. The card says "Contributing for another account" and offers "Contribute for my account". One click (plus the form's confirm) connects it for the second account. The first account's machine stays listed but offline; nothing is deleted.
 4. **Refused machine.** Delete this computer's machine on the hub's Contribution page.
    - The "This computer" card says the hub no longer has it and offers "Connect again". There is no "Retry now", since retrying can't succeed.
    - A notice "This computer was removed from <hub name>" has a "Connect again" button that goes to Contribution.

@@ -515,6 +515,22 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
   // Shows the form while this computer already has a (refused) connection to the hub.
   const [formOpen, setFormOpen] = useState(false);
   const [reconnect, setReconnect] = useState(true);
+  // The app holds one connection per hub. It may belong to another account signed in here
+  // before; null while unknown (loading, or a hub without the endpoint).
+  const [ownIds, setOwnIds] = useState<Set<string> | null>(null);
+  const agentNodeId = st && hub ? st.agent.find((a) => a.hub_url === hub.url)?.node_id : undefined;
+  useEffect(() => {
+    setOwnIds(null);
+    if (!agentNodeId) return;
+    let live = true;
+    api
+      .myHosts()
+      .then((r) => live && setOwnIds(new Set(r.hosts.map((h) => h.node_id))))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [agentNodeId, nodes]);
   if (!st || !hub) return null;
 
   if (!st.platform.contributor) {
@@ -532,6 +548,7 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
   }
 
   const status = st.agent.find((a) => a.hub_url === hub.url);
+  const otherAccount = !!status && !status.rejected && !!status.node_id && !!ownIds && !ownIds.has(status.node_id);
   const showForm = !status || formOpen;
   const hostname = st.platform.hostname ?? "";
   const match = showForm
@@ -570,7 +587,24 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
         <Monitor size={18} strokeWidth={1.5} />
         <strong>This computer</strong>
       </div>
-      {status && (
+      {status && otherAccount && !formOpen && (
+        <div className="agent-status-row">
+          <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+            <span>
+              {status.display_name ? <strong>{status.display_name}</strong> : "This computer"}
+              {" · Contributing for another account"}
+            </span>
+            <span className="field-hint">
+              Someone else who signed in to {hub.name} on this computer contributed it. Contribute it for your account
+              instead to share your own folders.
+            </span>
+          </span>
+          <button type="button" className="btn btn-sm btn-primary" style={{ flex: "none" }} onClick={openForm}>
+            Contribute for my account
+          </button>
+        </div>
+      )}
+      {status && !otherAccount && (
         <div className="agent-status-row">
           <span style={{ display: "flex", gap: 8, alignItems: "flex-start", minWidth: 0 }}>
             <span
@@ -617,7 +651,9 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
         <form className="form-stack" onSubmit={(e) => void contribute(e)}>
           <p className="page-sub" style={{ margin: 0 }}>
             {status
-              ? status.rejected === "key_mismatch"
+              ? otherAccount
+                ? `This computer will contribute to ${hub.name} for your account. The other account's machine stays registered with its folder settings, but goes offline until it's reconnected; nothing is deleted.`
+                : status.rejected === "key_mismatch"
                 ? `${host} has a different key for this computer. Reconnecting gives it this computer's key; the other install stops contributing.`
                 : `${host} no longer has this computer. Connect it again to keep contributing.`
               : `Share folders from this computer with ${hub.name}. The app keeps the connection running in the background, even with this window closed.`}

@@ -439,6 +439,8 @@ export const api = {
   },
 
   listNodes: () => request<{ nodes: NodeView[] }>("/api/nodes"),
+  /** Only the signed-in member's own machines (never another account's). */
+  myHosts: () => request<{ hosts: { node_id: string; display_name: string; status: string }[] }>("/api/me/hosts/usage"),
   /** `replaceNodeId` reconnects one of your machines with a new key instead of adding one. */
   createEnrollToken: (displayName: string, replaceNodeId?: string) =>
     request<EnrollTokenResponse>("/api/nodes/enroll-token", {
