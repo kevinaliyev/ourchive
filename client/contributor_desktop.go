@@ -19,9 +19,10 @@ const isMobile = false
 
 // contributor owns the embedded agent on desktop platforms.
 type contributor struct {
-	agent  clientcore.Agent
-	enroll clientcore.EnrollFunc
-	note   string
+	agent    clientcore.Agent
+	enroll   clientcore.EnrollFunc
+	linkHost clientcore.LinkHostFunc
+	note     string
 
 	runner   *agentcore.Runner
 	lock     *agentcore.InstanceLock
@@ -61,6 +62,13 @@ func startContributor() *contributor {
 				return "", err
 			}
 			return res.ConfigPath, nil
+		},
+		// Moves this computer's connections onto key sign-in once the identity is unlocked.
+		linkHost: func(ctx context.Context, hubURL string, certify clientcore.CertifyHostFunc) (bool, error) {
+			return agentcore.LinkHost(ctx, agentcore.LinkOptions{
+				ConfigPath: agentcore.DefaultHubConfigPath(hubURL),
+				Certify:    agentcore.CertifyFunc(certify),
+			})
 		},
 	}
 }

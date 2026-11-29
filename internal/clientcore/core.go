@@ -18,6 +18,7 @@ package clientcore
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"io"
 	"net/http"
@@ -70,6 +71,13 @@ type EnrollRequest struct {
 // EnrollFunc enrolls this machine and returns the written agent config path.
 type EnrollFunc func(ctx context.Context, req EnrollRequest) (configPath string, err error)
 
+// CertifyHostFunc issues a host-only certificate for a machine's own key on one hub.
+type CertifyHostFunc func(ctx context.Context, hubID string, pub ed25519.PublicKey, name string) (identity.Signed, error)
+
+// LinkHostFunc moves this computer's connection to hubURL onto key sign-in with certify
+// (agentcore.LinkHost). linked is false when there was nothing to do.
+type LinkHostFunc func(ctx context.Context, hubURL string, certify CertifyHostFunc) (linked bool, err error)
+
 // PlatformInfo tells the UI what this build can do.
 type PlatformInfo struct {
 	OS          string `json:"os"`
@@ -91,6 +99,9 @@ type Options struct {
 	// Agent and Enroll are nil when this build cannot contribute storage (e.g. iOS).
 	Agent  Agent
 	Enroll EnrollFunc
+	// LinkHost, when set, moves this computer's token-enrolled connections onto key sign-in once
+	// the identity is unlocked (design phase 5, "migrating token-enrolled hosts").
+	LinkHost LinkHostFunc
 	// Mobile marks iOS/Android builds.
 	Mobile bool
 	// ContributorNote is shown when Agent is nil, e.g. "another agent is already running".
@@ -117,6 +128,9 @@ type Core struct {
 	shell Shell
 	http  *http.Client
 	proxy http.Handler
+
+	// linking is set while linkHostsAsync runs, so unlock and enroll don't link twice at once.
+	linking atomic.Bool
 
 	mu          sync.Mutex
 	hubInfo     map[string]HubInfo

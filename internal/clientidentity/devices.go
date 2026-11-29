@@ -53,6 +53,60 @@ func (m *Manager) Devices(hubID string) ([]DeviceView, error) {
 	return out, nil
 }
 
+// CertifyHost vouches for this computer's own contributing connection on hubID: it issues a
+// host-only (server) certificate for the connection's existing key and makes sure the device list
+// names it, so the hub can link the machine to it. Host-only keys can't open sessions, so the
+// key stays where it is today, in the agent's config. The list is only re-sent when the key isn't
+// on it yet.
+func (m *Manager) CertifyHost(ctx context.Context, hubID string, pub ed25519.PublicKey, name string) (identity.Signed, error) {
+	mem, ok := m.membership(hubID)
+	if !ok {
+		return identity.Signed{}, ErrNotMember
+	}
+	acct, dev, err := m.keys(hubID)
+	if err != nil {
+		return identity.Signed{}, err
+	}
+	if dev.Public().(ed25519.PublicKey).Equal(pub) {
+		return identity.Signed{}, errors.New("refusing to certify this app's own device key as a host")
+	}
+	cert, err := identity.IssueCert(acct, hubID, pub, identity.KindServer, name, m.now())
+	if err != nil {
+		return identity.Signed{}, err
+	}
+	m.mu.Lock()
+	if m.id == nil {
+		m.mu.Unlock()
+		return identity.Signed{}, ErrLocked
+	}
+	var prev *identity.Roster
+	if signed, ok := m.id.Rosters[hubID]; ok {
+		prev, _ = identity.VerifyRoster(signed, hubID)
+	}
+	m.mu.Unlock()
+	if prev != nil {
+		for _, d := range prev.Devices {
+			if d.Pubkey.Equal(pub) && d.Kind == identity.KindServer {
+				return cert, nil
+			}
+		}
+	}
+	roster, err := m.rosterWith(hubID, acct, prev, identity.RosterDevice{Pubkey: pub, Kind: identity.KindServer, Name: name})
+	if err != nil {
+		return identity.Signed{}, err
+	}
+	if err := m.call(ctx, http.MethodPut, mem.URL+"/api/identity/roster", "", map[string]any{"roster": roster}, nil, nil); err != nil {
+		return identity.Signed{}, err
+	}
+	if err := m.update(func(id *identity.Identity) error {
+		id.Rosters[hubID] = roster
+		return nil
+	}); err != nil {
+		return identity.Signed{}, err
+	}
+	return cert, nil
+}
+
 // RemoveDevice signs a device list without pubkey and sends it to the hub. The hub then ends that
 // device's sessions, and a paired server is refused by the tunnel. This identity's other hubs
 // keep their own lists; a device is removed one hub at a time.

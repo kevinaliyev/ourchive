@@ -22,7 +22,7 @@ Use `go test . ./internal/...` there instead.
 | Identity crypto | `internal/identity` | BIP39 vectors, every key derivation against fixed vectors, the identity file format (a fixed file vector), certificates, device lists, signed actions, move statements |
 | Hub identity protocols | `cmd/hub/identity_routes_test.go` | Hub key pinning, join (with avatar), key sign-in (replay, stale and revoked cases), device lists, link, move, relink, revoking keys and devices, admin labels |
 | App identity, end to end | `cmd/hub/client_identity_e2e_test.go` | The app's backend against a real hub over HTTP: create, join by invite link, lock/unlock with automatic sign-in, backup and restore on a second device, linking a web account, keep-unlocked across a restart, refusing a hub whose key changed |
-| Server pairing | `cmd/hub/pairing_routes_test.go`, `cmd/hub/client_pairing_e2e_test.go`, `cmd/hub/server_pair_e2e_test.go` | Start, look up, approve, collect; another member or another key refused; device certificates refused; a server key can't open a session; the app's own device stays on the list. End to end: the real `ourchive-agent pair` code against the app's approval, the fingerprint matching on both sides, the tunnel accepting the server, pairing again keeping the same machine, and `401 device revoked` after revoking it |
+| Server pairing | `cmd/hub/pairing_routes_test.go`, `cmd/hub/client_pairing_e2e_test.go`, `cmd/hub/server_pair_e2e_test.go`, `cmd/hub/host_link_e2e_test.go` | Start, look up, approve, collect; another member or another key refused; device certificates refused; a server key can't open a session; the app's own device stays on the list. End to end: the real `ourchive-agent pair` code against the app's approval, the fingerprint matching on both sides, the tunnel accepting the server, pairing again keeping the same machine, and `401 device revoked` after revoking it. Token-enrolled machines moving onto key sign-in from the app and with `pair`, linking twice doing nothing, a removed host not being re-certified, and a reconnect clearing the link |
 | Reconnecting a machine | `internal/tunnel/reconnect_test.go`, `internal/agentcore/reconnect_test.go` | A reconnect token keeps the node, folders and settings; only the owner may reconnect; the old key is refused; a deleted machine is refused; the agent stops retrying on both and says why |
 | Tunnel errors | `internal/agentcore` | A hub that never answers gives "can't reach … no answer within …" without the signed URL; ordinary HTTP errors keep retrying |
 | Transport rules | `internal/hubaddr`, `internal/clientcore`, `internal/agentcore`, `cmd/hub/headers_test.go` | `http://` only for this computer, the `OURCHIVE_ALLOW_INSECURE_HUBS` override, enroll refusing plain http, HSTS only over https |
@@ -110,6 +110,17 @@ Nothing is removed automatically in any of these cases. Relink and accept-change
    - `--json` prints the same as JSON.
    - With neither running, it says no service is running.
 2. **Enrolling over plain http to another computer** fails before any network call: `ourchive-agent enroll --hub http://example.com --token x`.
+
+### Moving machines onto key sign-in
+
+1. **This computer.** With this computer contributing to a hub through a token, from before this change, unlock your identity in the app.
+   - Within a few seconds the app log (`client.log`) says "this computer now signs in to … with a key from your identity".
+   - Your devices lists this computer's machine name as a Server.
+   - Nothing reconnects, and the shared folders stay.
+2. Restart and unlock again: nothing more happens, because the key is already linked.
+3. **Remove** that Server in Your devices. "This computer" becomes refused. Unlocking again does **not** bring it back.
+4. Press "Reconnect this computer". It reconnects with a new key, and the next unlock links it again.
+5. **A server enrolled with a token:** run `ourchive-agent pair --hub <url>` on it and approve the code in the app. It prints "Moved machine … onto key sign-in" and keeps its node and folders.
 
 ### Server pairing ("Add a server")
 

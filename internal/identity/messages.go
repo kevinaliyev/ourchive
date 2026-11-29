@@ -20,6 +20,9 @@ const (
 	// ActionNodeEnroll is signed by a paired server's device key to add itself as a machine:
 	// hub_id, unix seconds.
 	ActionNodeEnroll = "node-enroll"
+	// ActionNodeLink is signed by a machine's own key, certified as a server, to move an
+	// already-enrolled machine onto key sign-in: hub_id, node_id, unix seconds.
+	ActionNodeLink = "node-link"
 )
 
 // ActionMessage builds the exact bytes a key signs for one hub protocol

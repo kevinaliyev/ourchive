@@ -48,6 +48,8 @@ type EnrollResult struct {
 	DisplayName string
 	// Reconnected is true when the token re-keyed an existing node, which keeps its folders.
 	Reconnected bool
+	// Linked is true when `pair` moved this already-enrolled machine onto key sign-in.
+	Linked bool
 }
 
 // ErrEnrollRejected wraps a non-201 response from the hub.

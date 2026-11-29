@@ -285,6 +285,40 @@ func (b *Broker) EnrollServerNode(ctx context.Context, ownerID, deviceID string,
 	return &protocol.EnrollResponse{NodeID: nodeID, DisplayName: displayName}, nil
 }
 
+// LinkNodeToDevice moves an enrolled machine onto key sign-in: its existing key was certified
+// as one of its owner's server devices, and the node is linked to that device so the tunnel
+// checks it from now on. Nothing is re-keyed. Linking again to the same device is a no-op.
+func (b *Broker) LinkNodeToDevice(ctx context.Context, nodeID, ownerID, deviceID string, pub ed25519.PublicKey) error {
+	var owner, nodeKey string
+	var current sql.NullString
+	err := b.store.DB.QueryRowContext(ctx, `SELECT owner_id, public_key, device_id FROM nodes WHERE id = ?`, nodeID).Scan(&owner, &nodeKey, &current)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner != ownerID) {
+		return ErrNodeNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if nodeKey != base64.StdEncoding.EncodeToString(pub) {
+		return errors.New("the certificate is for a different key than this machine uses")
+	}
+	if current.Valid && current.String != "" {
+		if current.String == deviceID {
+			return nil
+		}
+		return errors.New("this machine is already linked to another device")
+	}
+	var other string
+	err = b.store.DB.QueryRowContext(ctx, `SELECT id FROM nodes WHERE device_id = ?`, deviceID).Scan(&other)
+	if err == nil {
+		return errors.New("that device already has a machine on this hub")
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, err = b.store.DB.ExecContext(ctx, `UPDATE nodes SET device_id = ? WHERE id = ?`, deviceID, nodeID)
+	return err
+}
+
 // reconnectNode re-keys an existing node for a reconnect token. Everything attached to the node
 // (mounts, shares, access rules, caps) stays; only its key and reported platform change. A tunnel
 // still open with the old key is closed.
@@ -311,8 +345,10 @@ func (b *Broker) reconnectNode(ctx context.Context, tokenHash, ownerID, nodeID, 
 	if _, err := tx.ExecContext(ctx, `UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ?`, nowStr, tokenHash); err != nil {
 		return nil, err
 	}
+	// The new key isn't certified, so a key sign-in link (device_id) no longer applies; the app
+	// links the new key again on its own.
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE nodes SET display_name = ?, public_key = ?, os = ?, arch = ?, capabilities_json = ?, status = 'offline', last_seen_at = ?
+		UPDATE nodes SET display_name = ?, public_key = ?, os = ?, arch = ?, capabilities_json = ?, status = 'offline', last_seen_at = ?, device_id = NULL
 		WHERE id = ? AND owner_id = ?
 	`, displayName, req.PublicKey, req.OS, req.Arch, string(capsJSON), nowStr, nodeID, ownerID); err != nil {
 		return nil, err

@@ -13,9 +13,10 @@ const isMobile = true
 // Mobile operating systems suspend background apps, so a phone cannot keep a contributor tunnel
 // open. Mobile builds are members-only clients: browse, upload, download and share.
 type contributor struct {
-	agent  clientcore.Agent
-	enroll clientcore.EnrollFunc
-	note   string
+	agent    clientcore.Agent
+	enroll   clientcore.EnrollFunc
+	linkHost clientcore.LinkHostFunc
+	note     string
 }
 
 func startContributor() *contributor {

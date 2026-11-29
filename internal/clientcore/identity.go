@@ -137,6 +137,7 @@ func (c *Core) afterUnlock() {
 			c.identitySignInAsync(h)
 		}
 	}
+	c.linkHostsAsync()
 	c.changed()
 }
 

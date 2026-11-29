@@ -69,28 +69,40 @@ func Pair(ctx context.Context, opts PairOptions) (*EnrollResult, error) {
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-
-	var health struct {
-		HubID string `json:"hub_id"`
-	}
-	if err := hubJSON(ctx, client, http.MethodGet, hubURL+"/api/health", nil, &health, http.StatusOK); err != nil {
-		return nil, fmt.Errorf("check hub: %w", err)
-	}
-	if health.HubID == "" {
-		return nil, errors.New("this hub doesn't support pairing yet; update it, or use an enrollment token")
+	cfgPath := strings.TrimSpace(opts.ConfigPath)
+	if cfgPath == "" {
+		cfgPath = DefaultHubConfigPath(hubURL)
 	}
 
-	secretPath := opts.SecretPath
-	if secretPath == "" {
-		secretPath = ServerSecretPath()
-	}
-	secret, err := loadOrCreateServerSecret(secretPath)
+	hubID, err := hubIDOf(ctx, client, hubURL)
 	if err != nil {
 		return nil, err
 	}
-	key, err := secret.DeviceKey(health.HubID)
-	if err != nil {
-		return nil, err
+
+	// Already enrolled with a token? Then pairing certifies the key this machine already uses
+	// and links its existing machine, keeping its folders: it moves onto key sign-in.
+	var existing *AgentConfig
+	var key ed25519.PrivateKey
+	if cfg, err := LoadConfig(cfgPath); err == nil && cfg.NodeID != "" && NormalizeHubURL(cfg.HubURL) == hubURL {
+		if k, _, err := configKeys(cfg); err == nil {
+			existing, key = cfg, k
+			if strings.TrimSpace(opts.Name) == "" && cfg.DisplayName != "" {
+				name = cfg.DisplayName
+			}
+		}
+	}
+	if key == nil {
+		secretPath := opts.SecretPath
+		if secretPath == "" {
+			secretPath = ServerSecretPath()
+		}
+		secret, err := loadOrCreateServerSecret(secretPath)
+		if err != nil {
+			return nil, err
+		}
+		if key, err = secret.DeviceKey(hubID); err != nil {
+			return nil, err
+		}
 	}
 	pub := key.Public().(ed25519.PublicKey)
 
@@ -106,9 +118,17 @@ func Pair(ctx context.Context, opts PairOptions) (*EnrollResult, error) {
 		opts.OnCode(started.Code, identity.Fingerprint(pub), started.ExpiresAt)
 	}
 
-	cert, err := collectCert(ctx, client, hubURL, health.HubID, started.Code, started.ExpiresAt, key, opts.PollEvery)
+	cert, err := collectCert(ctx, client, hubURL, hubID, started.Code, started.ExpiresAt, key, opts.PollEvery)
 	if err != nil {
 		return nil, err
+	}
+
+	if existing != nil {
+		if err := linkNode(ctx, client, hubURL, hubID, existing.NodeID, key, cert); err != nil {
+			return nil, err
+		}
+		rememberLinked(cfgPath, pub)
+		return &EnrollResult{ConfigPath: cfgPath, HubURL: hubURL, NodeID: existing.NodeID, DisplayName: existing.DisplayName, Reconnected: true, Linked: true}, nil
 	}
 
 	ts := time.Now().Unix()
@@ -128,12 +148,7 @@ func Pair(ctx context.Context, opts PairOptions) (*EnrollResult, error) {
 	}}
 	body.Server.Cert = cert
 	body.Server.TS = ts
-	body.Server.Sig = identity.SignAction(key, identity.ActionNodeEnroll, health.HubID, strconv.FormatInt(ts, 10))
-
-	cfgPath := strings.TrimSpace(opts.ConfigPath)
-	if cfgPath == "" {
-		cfgPath = DefaultHubConfigPath(hubURL)
-	}
+	body.Server.Sig = identity.SignAction(key, identity.ActionNodeEnroll, hubID, strconv.FormatInt(ts, 10))
 	return register(ctx, EnrollOptions{ReadOnly: opts.ReadOnly, AllowDirs: opts.AllowDirs, HTTPClient: client},
 		hubURL, cfgPath, "/api/agent/enroll-server", body, pub, key)
 }

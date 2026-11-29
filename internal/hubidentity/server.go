@@ -33,6 +33,21 @@ type CheckedServer struct {
 // A replayed proof can only re-add the same server's own machine (see tunnel.EnrollServerNode),
 // and the tunnel still needs the device key, so replay gains an attacker nothing.
 func (s *Service) CheckServer(ctx context.Context, p ServerProof) (*CheckedServer, error) {
+	return s.checkServer(ctx, p, identity.ActionNodeEnroll)
+}
+
+// CheckNodeLink verifies the proof for moving an enrolled machine onto key sign-in: the same
+// checks as CheckServer, with the signature over ActionMessage("node-link", hub_id, node_id, ts).
+// The caller must still check that the certified key is the machine's own key.
+func (s *Service) CheckNodeLink(ctx context.Context, p ServerProof, nodeID string) (*CheckedServer, error) {
+	if nodeID == "" {
+		return nil, badRequest("node_id is required")
+	}
+	return s.checkServer(ctx, p, identity.ActionNodeLink, nodeID)
+}
+
+// checkServer checks a server proof whose signature covers hub_id, parts, then ts.
+func (s *Service) checkServer(ctx context.Context, p ServerProof, action string, parts ...string) (*CheckedServer, error) {
 	ts := time.Unix(p.Timestamp, 0)
 	if d := s.now().Sub(ts); d > ClockSkew || d < -ClockSkew {
 		return nil, unauthorized("timestamp is too far from the hub's clock")
@@ -44,7 +59,8 @@ func (s *Service) CheckServer(ctx context.Context, p ServerProof) (*CheckedServe
 	if cert.Kind != identity.KindServer {
 		return nil, forbidden("only a paired server can add itself as a machine")
 	}
-	if err := identity.VerifyAction(cert.DevicePubkey, p.Sig, identity.ActionNodeEnroll, s.hubID, strconv.FormatInt(p.Timestamp, 10)); err != nil {
+	fields := append(append([]string{}, parts...), strconv.FormatInt(p.Timestamp, 10))
+	if err := identity.VerifyAction(cert.DevicePubkey, p.Sig, action, s.hubID, fields...); err != nil {
 		return nil, unauthorized("signature is invalid")
 	}
 	key, err := activeKeyByPubkey(ctx, s.store.DB, cert.AccountPubkey)

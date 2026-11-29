@@ -301,6 +301,11 @@ func runPair(args []string) {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
+	if res.Linked {
+		fmt.Printf("\nMoved machine %q (node_id: %s) onto key sign-in; its shared folders and settings stay\n", res.DisplayName, res.NodeID)
+		fmt.Println("Removing it from your devices in the Ourchive app now disconnects it. No restart needed.")
+		return
+	}
 	if res.Reconnected {
 		fmt.Printf("\nPaired again: machine %q (node_id: %s) keeps its shared folders and settings\n", res.DisplayName, res.NodeID)
 	} else {

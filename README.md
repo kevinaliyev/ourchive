@@ -51,7 +51,7 @@ The **desktop app** is the same UI in a native window. It contributes its comput
 | Desktop app: tray, contributing, browser sign-in, multiple hubs, reconnecting a machine | Built |
 | Identities: phrase and keys, hub protocols (join, key sign-in, device lists, move), app create/restore/unlock/join/link | Built, with automated end-to-end tests; manual checks listed in [docs/testing.md](docs/testing.md) |
 | Local service socket (`ourchive-agent status`) | Scaffolded: moving the engine into a separate login-started service is next |
-| Server pairing ("Add a server") | Working: `ourchive-agent pair` shows a code, the app approves it, and the server joins as a machine with no token. "Your devices" in the app lists app installs and servers, and removing one shuts it out |
+| Server pairing ("Add a server") | Working: `ourchive-agent pair` shows a code, the app approves it, and the server joins as a machine with no token. "Your devices" in the app lists app installs and servers, and removing one shuts it out. Machines enrolled with a token move onto key sign-in on their own (the app) or with `pair` (servers) |
 | Host health (folder markers, missing/unavailable statuses) | Working for shared folders: the agent checks each one every heartbeat, marks it, and Contribution shows "Drive unavailable", "Folder missing" and the like. The Host health page and its actions are next |
 | Usage counters and a device-wide bandwidth cap | Usage counted: machines report today's and 30 days' traffic per hub, shown in Contribution and `/api/me/hosts/usage`. The device-wide cap split isn't applied yet |
 

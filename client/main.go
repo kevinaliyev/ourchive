@@ -91,6 +91,7 @@ func main() {
 		Shell:           shell,
 		Agent:           contributor.agent,
 		Enroll:          contributor.enroll,
+		LinkHost:        contributor.linkHost,
 		Mobile:          isMobile,
 		ContributorNote: contributor.note,
 		IdentityDir:     filepath.Join(agentcore.ConfigDir(), "identity"),

@@ -13,6 +13,7 @@ import (
 	"github.com/ourchive/ourchive/internal/auth"
 	"github.com/ourchive/ourchive/internal/hubidentity"
 	"github.com/ourchive/ourchive/internal/identity"
+	"github.com/ourchive/ourchive/internal/tunnel"
 	"github.com/ourchive/ourchive/pkg/protocol"
 )
 
@@ -222,6 +223,42 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 			IPAddress:  audit.ClientIP(r),
 		})
 		writeJSON(w, http.StatusCreated, res)
+	}))
+
+	// An enrolled machine moves onto key sign-in: its own key, certified as a server device by
+	// its owner's identity, signs the request, and the node is linked to that device. Folders,
+	// shares and settings stay; nothing is re-keyed.
+	appMux.HandleFunc("POST /api/agent/link-device", limited(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			NodeID string                  `json:"node_id"`
+			Server hubidentity.ServerProof `json:"server"`
+		}
+		if !decodeIdentityBody(w, r, &req) {
+			return
+		}
+		srv, err := idSvc.CheckNodeLink(r.Context(), req.Server, req.NodeID)
+		if err != nil {
+			writeIdentityError(w, err)
+			return
+		}
+		if err := h.broker.LinkNodeToDevice(r.Context(), req.NodeID, srv.UserID, srv.DeviceID, srv.Pubkey); err != nil {
+			status := http.StatusConflict
+			if errors.Is(err, tunnel.ErrNodeNotFound) {
+				status = http.StatusNotFound
+			}
+			writeError(w, status, err.Error())
+			return
+		}
+		auditSvc.Log(r.Context(), audit.Entry{
+			Category:   audit.CategoryCore,
+			Action:     "node.linked_device",
+			ActorID:    srv.UserID,
+			ActorLabel: srv.Name,
+			TargetType: "node",
+			TargetID:   req.NodeID,
+			IPAddress:  audit.ClientIP(r),
+		})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "node_id": req.NodeID})
 	}))
 
 	// The server collects its certificate, proving it holds the paired key. 202 while pending.
