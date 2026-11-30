@@ -82,12 +82,12 @@ export function AppSignIn({ primary, onAuthenticated }: { primary: boolean; onAu
         onClick={() => void start()}
       >
         <KeyRound size={14} strokeWidth={1.6} />
-        <span>{phase === "opening" ? "Opening the Ourchive app…" : "Sign in with the Ourchive app"}</span>
+        <span>{phase === "opening" ? "Opening the ourchive app…" : "Sign in with the ourchive app"}</span>
       </button>
       <div id="app-signin-status" role="status">
         {phase === "waiting" && (
           <p className="field-hint">
-            Confirm in the Ourchive app. It opens this site in your default browser, already signed in. If your
+            Confirm in the ourchive app. It opens this site in your default browser, already signed in. If your
             default browser isn&apos;t this one, that browser is signed in instead.
           </p>
         )}
@@ -103,7 +103,7 @@ function MissingApp() {
   const asset = assetFor(info, detectOS());
   return (
     <p className="field-hint">
-      Nothing opened? If your browser asked to open Ourchive, allow it. Don&apos;t have the app?{" "}
+      Nothing opened? If your browser asked to open ourchive, allow it. Don&apos;t have the app?{" "}
       {asset ? (
         <a href={asset.url} download={asset.filename} rel="noopener">
           <Download size={12} strokeWidth={1.6} style={{ verticalAlign: "-2px" }} /> Get it for {asset.label}

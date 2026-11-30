@@ -27,6 +27,19 @@ type StuckService interface {
 	StopService(ctx context.Context) error
 }
 
+// CLIAgent is the desktop app's way to take over from the command-line agent (`ourchive-agent
+// run`) where it was set to start at login before the app, or holds this computer's sharing:
+// its console window opens at every login, and while it holds the agent lock the app can't share.
+type CLIAgent interface {
+	// CLIAgentNote says what the command-line agent does here, or "" when there's nothing to
+	// take over (any more).
+	CLIAgentNote() string
+	// TakeOverFromCLI removes the agent's login entry, has the app start at login instead, and
+	// stops the agent if it holds sharing without answering, so the app shares instead. Nothing
+	// shared is removed. It returns what happened, for the person who asked.
+	TakeOverFromCLI(ctx context.Context) (string, error)
+}
+
 // serviceProblem is the stand-in agent's reason, or "" when sharing works normally.
 func (c *Core) serviceProblem() string {
 	if s, ok := c.opts.Agent.(StuckService); ok {
@@ -98,6 +111,20 @@ func (c *Core) localAgentRoutes(mux *http.ServeMux) {
 		if !decodeJSON(w, r, &req) {
 			return
 		}
+		if req.Action == "take-over" {
+			if c.opts.CLIAgent == nil || c.opts.CLIAgent.CLIAgentNote() == "" {
+				writeJSONError(w, http.StatusConflict, "there's no ourchive-agent to take over from on this computer")
+				return
+			}
+			msg, err := c.opts.CLIAgent.TakeOverFromCLI(r.Context())
+			c.changed()
+			if err != nil {
+				writeJSONError(w, http.StatusBadGateway, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg})
+			return
+		}
 		stuck, ok := c.opts.Agent.(StuckService)
 		if !ok || stuck.ServiceProblem() == "" {
 			writeJSONError(w, http.StatusConflict, "the background service is answering")
@@ -110,7 +137,7 @@ func (c *Core) localAgentRoutes(mux *http.ServeMux) {
 		case "stop":
 			err = stuck.StopService(r.Context())
 		default:
-			writeJSONError(w, http.StatusBadRequest, `action must be "retry" or "stop"`)
+			writeJSONError(w, http.StatusBadRequest, `action must be "retry", "stop" or "take-over"`)
 			return
 		}
 		c.changed()

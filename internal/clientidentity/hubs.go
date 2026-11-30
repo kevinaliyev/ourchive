@@ -55,10 +55,10 @@ func (m *Manager) CheckHub(ctx context.Context, hubURL string) (*HubPin, error) 
 		return nil, err
 	}
 	if h.Status != "ok" {
-		return nil, errors.New("this address doesn't look like an Ourchive hub")
+		return nil, errors.New("this address doesn't look like an ourchive hub")
 	}
 	if h.HubID == "" {
-		return nil, errors.New("this hub is too old for Ourchive identities; ask its admin to update it")
+		return nil, errors.New("this hub is too old for ourchive identities; ask its admin to update it")
 	}
 	pub, err := base64.StdEncoding.DecodeString(h.HubPubkey)
 	if err != nil || !identity.CheckHubID(h.HubID, pub) {

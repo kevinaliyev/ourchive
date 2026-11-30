@@ -58,7 +58,7 @@ function defaultTitle(req: Request): string {
   if (req.opts.title) return req.opts.title;
   if (req.kind === "confirm") return "Are you sure?";
   if (req.kind === "text") return "Enter a value";
-  return "Ourchive";
+  return "ourchive";
 }
 
 export function DialogHost() {

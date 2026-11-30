@@ -190,6 +190,31 @@ button, input, select {
   animation: btn-iridescent 12s ease-in-out infinite;
 }
 
+/* Moving a gradient's background-position repaints the element on every frame, so the motion
+   pauses while the window (or tab) isn't focused, and is off when the system asks for less
+   motion. Left running, an open window that nobody looks at kept the GPU and CPU busy. */
+:root[data-btn-motion="on"][data-window-focus="off"] .btn-primary,
+:root[data-btn-motion="on"][data-window-focus="off"] .nav-tab[aria-current="page"],
+:root[data-btn-motion="on"][data-window-focus="off"] .seg-btn[aria-pressed="true"],
+:root[data-btn-motion="on"][data-window-focus="off"] .source-pill[aria-pressed="true"]:not(.offline),
+:root[data-btn-motion="on"][data-window-focus="off"] .mount-tab[aria-current="true"],
+:root[data-btn-motion="on"][data-window-focus="off"] .filter-chip[aria-pressed="true"],
+:root[data-btn-motion="on"][data-window-focus="off"] .preset-card[aria-pressed="true"] {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-btn-motion="on"] .btn-primary,
+  :root[data-btn-motion="on"] .nav-tab[aria-current="page"],
+  :root[data-btn-motion="on"] .seg-btn[aria-pressed="true"],
+  :root[data-btn-motion="on"] .source-pill[aria-pressed="true"]:not(.offline),
+  :root[data-btn-motion="on"] .mount-tab[aria-current="true"],
+  :root[data-btn-motion="on"] .filter-chip[aria-pressed="true"],
+  :root[data-btn-motion="on"] .preset-card[aria-pressed="true"] {
+    animation: none;
+  }
+}
+
 @keyframes btn-iridescent {
   0% { background-position: 0% 50%; }
   50% { background-position: 100% 50%; }

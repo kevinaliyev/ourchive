@@ -28,10 +28,10 @@ func pickNative(ctx context.Context, foldersOnly bool) (string, error) {
 	case "windows":
 		// Uses the modern Windows IFileOpenDialog COM interface with Per-Monitor DPI Awareness v2.
 		optFlags := "0x40 | 0x1000" // FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST
-		title := "Choose a file to reference in Ourchive"
+		title := "Choose a file to reference in ourchive"
 		if foldersOnly {
 			optFlags = "0x20 | 0x40 | 0x800" // FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST
-			title = "Choose a folder to share with Ourchive"
+			title = "Choose a folder to share with ourchive"
 		}
 		script := `
 $code = @"
@@ -120,9 +120,9 @@ if ($picked) { [Console]::Out.Write($picked) }
 		return picked, nil
 
 	case "darwin":
-		osa := `POSIX path of (choose file with prompt "Choose a file to reference in Ourchive")`
+		osa := `POSIX path of (choose file with prompt "Choose a file to reference in ourchive")`
 		if foldersOnly {
-			osa = `POSIX path of (choose folder with prompt "Choose a folder to share with Ourchive")`
+			osa = `POSIX path of (choose folder with prompt "Choose a folder to share with ourchive")`
 		}
 		cmd := command(ctx, "osascript", "-e", osa)
 		var out bytes.Buffer
@@ -138,9 +138,9 @@ if ($picked) { [Console]::Out.Write($picked) }
 
 	default:
 		if zenity, err := exec.LookPath("zenity"); err == nil {
-			args := []string{"--file-selection", "--title=Choose a file to reference in Ourchive"}
+			args := []string{"--file-selection", "--title=Choose a file to reference in ourchive"}
 			if foldersOnly {
-				args = []string{"--file-selection", "--directory", "--title=Choose a folder to share with Ourchive"}
+				args = []string{"--file-selection", "--directory", "--title=Choose a folder to share with ourchive"}
 			}
 			cmd := command(ctx, zenity, args...)
 			var out bytes.Buffer

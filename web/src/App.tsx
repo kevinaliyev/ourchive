@@ -71,6 +71,24 @@ export function App() {
     } catch {}
   }, [btnMotion]);
 
+  // The button motion pauses while the window isn't focused (app.css), so an open window nobody
+  // is using doesn't repaint every frame.
+  useEffect(() => {
+    const root = document.documentElement;
+    const update = () => {
+      root.dataset.windowFocus = document.hasFocus() && document.visibilityState === "visible" ? "on" : "off";
+    };
+    update();
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+
   const refreshNodes = useCallback(async () => {
     try {
       const res = await api.listNodes();
@@ -155,7 +173,7 @@ export function App() {
         id: "sys-hub-offline",
         kind: "error",
         title: "Hub disconnected",
-        body: "Cannot reach the Ourchive Hub API. Live file browsing and uploads are paused until connection resumes.",
+        body: "Cannot reach the ourchive Hub API. Live file browsing and uploads are paused until connection resumes.",
         dismissible: false,
       });
     }
@@ -230,7 +248,7 @@ export function App() {
   const totalDownBps = nodes.reduce((acc, n) => acc + (n.traffic?.download_bps ?? 0), 0);
   const onlineNodes = nodes.filter((n) => n.status === "online");
   const ownOnlineNodes = onlineNodes.filter((n) => n.is_owner);
-  const activeHubName = hub?.hub_name || hubHost() || "Ourchive";
+  const activeHubName = hub?.hub_name || hubHost() || "ourchive";
   const headerBandwidthTooltip = [
     `Combined live bandwidth across ${onlineNodes.length} connected ${onlineNodes.length === 1 ? "machine" : "machines"} on ${activeHubName} (↑ upload · ↓ download)`,
     ownOnlineNodes.length > 0
@@ -273,7 +291,7 @@ export function App() {
           initialized={auth.initialized}
           identityMode={auth.auth_identity_mode ?? "email_or_username"}
           onAuthenticated={handleAuthenticated}
-          notice={clientAuth ? "Sign in to continue to the Ourchive desktop app." : undefined}
+          notice={clientAuth ? "Sign in to continue to the ourchive desktop app." : undefined}
         />
       </div>
     );
@@ -396,7 +414,7 @@ export function App() {
               {tab === "admin" &&
                 (isAdmin
                   ? "Manage members, invite lineage, groups, audit logs, and Hub transfer & storage policies."
-                  : "Mint and manage your invite keys for this Ourchive hub.")}
+                  : "Mint and manage your invite keys for this ourchive hub.")}
             </p>
           </div>
         </div>

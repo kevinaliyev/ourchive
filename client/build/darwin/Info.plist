@@ -13,7 +13,7 @@
 		<key>CFBundleIdentifier</key>
 		<string>com.ourchive.client</string>
 		<key>CFBundleName</key>
-		<string>Ourchive</string>
+		<string>ourchive</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
@@ -36,6 +36,6 @@
 		<key>NSHighResolutionCapable</key>
 		<string>true</string>
 		<key>NSHumanReadableCopyright</key>
-		<string>(c) Ourchive contributors</string>
+		<string>(c) ourchive contributors</string>
 	</dict>
 </plist>

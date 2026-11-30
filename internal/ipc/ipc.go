@@ -33,10 +33,10 @@ const ProtocolVersion = 1
 const MaxMessage = 4 << 20
 
 // ErrServiceRunning is returned by Listen when another service already answers on the socket.
-var ErrServiceRunning = errors.New("an Ourchive service is already running for this user")
+var ErrServiceRunning = errors.New("an ourchive service is already running for this user")
 
 // ErrNoService is returned by Dial when nothing listens on the socket.
-var ErrNoService = errors.New("no Ourchive service is running for this user")
+var ErrNoService = errors.New("no ourchive service is running for this user")
 
 // Request is one call from a front end.
 type Request struct {

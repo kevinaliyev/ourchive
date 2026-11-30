@@ -25,7 +25,7 @@ const (
 
 // stuckProblem is what Contribution says while the app's own background service holds this
 // computer's sharing but doesn't answer the window.
-const stuckProblem = "Ourchive's background service is running but isn't answering this window, so this computer's " +
+const stuckProblem = "ourchive's background service is running but isn't answering this window, so this computer's " +
 	"sharing can't be shown or changed here. Try again, or stop the service and share from this window instead."
 
 // stuckService stands in for the agent while the app's own background service holds this
@@ -35,9 +35,12 @@ const stuckProblem = "Ourchive's background service is running but isn't answeri
 // window. Once one works, everything goes to the agent that took over.
 type stuckService struct {
 	socket string
-	board  *agentstatus.Board
-	ctx    context.Context
-	cancel context.CancelFunc
+	// problem is shown until a way out works: stuckProblem, or cliHeldProblem while
+	// `ourchive-agent` holds the lock without answering (cliTakeover is its way out).
+	problem string
+	board   *agentstatus.Board
+	ctx     context.Context
+	cancel  context.CancelFunc
 
 	// wayOut runs one retry or stop at a time.
 	wayOut sync.Mutex
@@ -48,10 +51,10 @@ type stuckService struct {
 }
 
 // stuckContributor is base (whose enroll, link and approve still work) with a stuckService as
-// its agent.
-func stuckContributor(base *contributor, socket string) *contributor {
+// its agent, saying problem until a way out works.
+func stuckContributor(base *contributor, socket, problem string) *contributor {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &stuckService{socket: socket, board: agentstatus.NewBoard(), ctx: ctx, cancel: cancel}
+	s := &stuckService{socket: socket, problem: problem, board: agentstatus.NewBoard(), ctx: ctx, cancel: cancel}
 	base.agent, base.stuck = s, s
 	return base
 }
@@ -67,7 +70,7 @@ func (s *stuckService) ServiceProblem() string {
 	if s.current() != nil {
 		return ""
 	}
-	return stuckProblem
+	return s.problem
 }
 
 func (s *stuckService) Status() []agentstatus.HubStatus { return s.board.Snapshot() }
@@ -113,7 +116,7 @@ func (s *stuckService) RetryService(ctx context.Context) error {
 	remote := newRemoteAgent(client, hello, s.socket)
 	if !s.takeOver(&contributor{agent: remote, remote: remote}, remote.start) {
 		remote.close(false)
-		return errors.New("Ourchive is quitting")
+		return errors.New("ourchive is quitting")
 	}
 	log.Printf("sharing runs in the background service (%s %s), which answers again", hello.Service, hello.Version)
 	return nil
@@ -133,7 +136,7 @@ func (s *stuckService) StopService(ctx context.Context) error {
 		owner, pid := agentcore.LockHolder()
 		if owner != serviceLockOwner || pid <= 0 {
 			if owner == "" {
-				owner = "another Ourchive agent"
+				owner = "another ourchive agent"
 			}
 			return fmt.Errorf("this computer's sharing is now held by %s, not the app's background service; stop that first", owner)
 		}
@@ -151,7 +154,7 @@ func (s *stuckService) StopService(ctx context.Context) error {
 	in := &contributor{agent: runner, runner: runner, lock: lock}
 	if !s.takeOver(in, func() { in.run(context.Background()) }) {
 		lock.Release()
-		return errors.New("Ourchive is quitting")
+		return errors.New("ourchive is quitting")
 	}
 	log.Print("sharing runs in this window now")
 	return nil

@@ -48,7 +48,7 @@ export function ClientRoot({ renderApp }: { renderApp: (key: string) => ReactNod
     return (
       <div className="auth-stage">
         <div className="auth-card card">
-          <p className="page-sub">Starting Ourchive…</p>
+          <p className="page-sub">Starting ourchive…</p>
         </div>
       </div>
     );
@@ -105,7 +105,7 @@ function WebSignInPrompt({ state }: { state: ClientState }) {
               already signed in, with no password.
             </p>
             <p className="page-sub" style={{ marginTop: 0 }}>
-              Continue only if you just pressed &quot;Sign in with the Ourchive app&quot; on that site.
+              Continue only if you just pressed &quot;Sign in with the ourchive app&quot; on that site.
             </p>
           </>
         ) : null}
@@ -322,7 +322,7 @@ export function HubSwitcher() {
         </div>
       )}
 
-      <ModalDialog open={adding} title="Add an Ourchive hub" onClose={closeAdding}>
+      <ModalDialog open={adding} title="Add an ourchive hub" onClose={closeAdding}>
         <AddHubForm
           suggestedUrl={suggested?.url}
           onDone={() => {
@@ -378,7 +378,7 @@ function AddHubForm({
         <span id="client-hub-url-hint" className="field-hint">
           {fromWebsite
             ? "Filled in from the website you opened the app from. Check that it's your group's hub before adding it."
-            : "The address you use to open your group's Ourchive in a browser."}
+            : "The address you use to open your group's ourchive in a browser."}
         </span>
         <input
           id="client-hub-url"
@@ -454,7 +454,7 @@ function ClientWelcome() {
         <AddHubForm onDone={() => {}} suggestedUrl={st?.suggested_hub?.url} />
         {st?.identity && (
           <div className="welcome-identity">
-            <p className="field-hint">Got an invite? Join with an Ourchive identity instead: one identity works on every hub.</p>
+            <p className="field-hint">Got an invite? Join with an ourchive identity instead: one identity works on every hub.</p>
             <div className="identity-choices">
               <button type="button" className="btn" onClick={() => openIdentityPanel("join")}>
                 Join with an invite
@@ -630,8 +630,8 @@ function StuckServiceActions() {
     if (
       action === "stop" &&
       !(await askConfirm(
-        "Stop Ourchive's background service?\n\nIt's sharing this computer's folders but isn't answering this window. " +
-          "Stopping it disconnects them for a moment, then this window shares them until you quit Ourchive. Nothing is deleted.",
+        "Stop ourchive's background service?\n\nIt's sharing this computer's folders but isn't answering this window. " +
+          "Stopping it disconnects them for a moment, then this window shares them until you quit ourchive. Nothing is deleted.",
         { title: "Stop the background service", confirmLabel: "Stop it" },
       ))
     )
@@ -667,8 +667,77 @@ function StuckServiceActions() {
   );
 }
 
+/**
+ * ourchive-agent, the command-line agent, starts at sign-in here (in a console window), runs beside
+ * the app, or holds this computer's sharing: the app offers to take over. Nothing changes until the
+ * person confirms; their shares stay as they are.
+ */
+function CLIAgentCard() {
+  const st = useClientState();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const note = st?.platform.cli_agent;
+  if (!note && !done) return null;
+
+  async function takeOver() {
+    if (
+      !(await askConfirm(
+        "Use the app instead of ourchive-agent?\n\nThe app ends ourchive-agent if it's running, removes its login entry " +
+          "(the console window at sign-in) and starts ourchive at sign-in instead. Sharing pauses for a moment. " +
+          "Your shared folders and settings stay as they are.",
+        { title: "Use the app instead", confirmLabel: "Use the app" },
+      ))
+    )
+      return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await clientBridge.takeOverFromCLI();
+      setDone(res.message || "Done.");
+    } catch (err) {
+      setError(errorText(err, "Couldn't take over from ourchive-agent"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <Monitor size={18} strokeWidth={1.5} />
+        <strong>ourchive-agent on this computer</strong>
+      </div>
+      <p className="page-sub" style={{ margin: 0 }}>
+        {done ?? note}
+      </p>
+      {!done && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void takeOver()}>
+            {busy ? "Switching…" : "Use the app instead"}
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="alert-error" role="alert">
+          {error}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Shown at the top of Contribution in the client: this machine's status for the active hub. */
-export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onEnrolled: () => void }) {
+export function ThisComputerCard(props: { nodes: NodeView[]; onEnrolled: () => void }) {
+  return (
+    <>
+      <CLIAgentCard />
+      <ThisComputerStatus {...props} />
+    </>
+  );
+}
+
+function ThisComputerStatus({ nodes, onEnrolled }: { nodes: NodeView[]; onEnrolled: () => void }) {
   const st = useClientState();
   const hub = activeClientHub();
   const [name, setName] = useState("");
@@ -697,6 +766,8 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
   if (!st || !hub) return null;
 
   if (!st.platform.contributor) {
+    // ourchive-agent holds the sharing: CLIAgentCard above already says so and offers the way out.
+    if (st.platform.cli_agent) return null;
     return (
       <section className="card" style={{ padding: "var(--sp-4)" }}>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -924,7 +995,7 @@ export function AddServerDialog({
       {!hasIdentity ? (
         <div className="form-stack">
           <p className="page-sub" style={{ margin: 0 }}>
-            Pairing a server uses your Ourchive identity: the app vouches for the server, so nothing secret is typed on
+            Pairing a server uses your ourchive identity: the app vouches for the server, so nothing secret is typed on
             it. Your account on {hub.name} isn&apos;t linked to an identity yet.
           </p>
           <div className="modal-actions">
@@ -977,7 +1048,7 @@ export function AddServerDialog({
       ) : (
         <form className="form-stack" onSubmit={(e) => void run(e, "lookup")}>
           <p className="page-sub" style={{ margin: 0 }}>
-            For a NAS or another computer without the app. With the Ourchive agent installed there, run:
+            For a NAS or another computer without the app. With the ourchive agent installed there, run:
           </p>
           <pre className="pair-command mono">ourchive-agent pair --hub {hub.url}</pre>
           <div className="field">

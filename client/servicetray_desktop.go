@@ -98,8 +98,8 @@ func desktopSession() bool {
 func runServiceTray(ctx context.Context, runner *agentcore.Runner, info *serviceInfo, quit func(reason string)) error {
 	notifier := notifications.New()
 	app := application.New(application.Options{
-		Name:        "Ourchive",
-		Description: "Ourchive background service",
+		Name:        "ourchive",
+		Description: "ourchive background service",
 		Services:    []application.Service{application.NewService(notifier)},
 		Mac: application.MacOptions{
 			ActivationPolicy: application.ActivationPolicyAccessory,

@@ -11,7 +11,7 @@ import (
 )
 
 // ErrAlreadyRunning means another agent process (the CLI or the desktop app) holds the lock.
-var ErrAlreadyRunning = errors.New("another Ourchive agent is already running on this computer")
+var ErrAlreadyRunning = errors.New("another ourchive agent is already running on this computer")
 
 // InstanceLock guarantees a single contributor agent per user. Two agents would connect the same
 // node to its hubs twice and fight over the tunnel.

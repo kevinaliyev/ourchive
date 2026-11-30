@@ -61,7 +61,7 @@ func (s *Service) IssueWebHandoff(ctx context.Context, sessionToken string) (str
 	if deviceID == "" || fromHandoff {
 		return "", time.Time{}, "", &Error{
 			Status: http.StatusForbidden,
-			Msg:    "only the Ourchive app, signed in with your identity, can sign a browser in",
+			Msg:    "only the ourchive app, signed in with your identity, can sign a browser in",
 			Code:   CodeIdentitySessionRequired,
 		}
 	}
@@ -106,20 +106,20 @@ func (s *Service) IssueWebHandoff(ctx context.Context, sessionToken string) (str
 // Whether the member is disabled is checked when the session is created (auth.CreateSession).
 func (s *Service) RedeemWebHandoff(ctx context.Context, code string) (*SignInResult, error) {
 	if code == "" || len(code) > maxWebHandoffCode {
-		return nil, unauthorized("this sign-in link is invalid; open it from the Ourchive app again")
+		return nil, unauthorized("this sign-in link is invalid; open it from the ourchive app again")
 	}
 	var userID, deviceID string
 	var expires int64
 	err := s.store.DB.QueryRowContext(ctx, `DELETE FROM web_handoff_codes WHERE code_hash = ? RETURNING user_id, device_id, expires_at`,
 		hashWebHandoff(code)).Scan(&userID, &deviceID, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, unauthorized("this sign-in link was already used or is invalid; open it from the Ourchive app again")
+		return nil, unauthorized("this sign-in link was already used or is invalid; open it from the ourchive app again")
 	}
 	if err != nil {
 		return nil, err
 	}
 	if s.now().Unix() > expires {
-		return nil, unauthorized("this sign-in link has expired; open it from the Ourchive app again")
+		return nil, unauthorized("this sign-in link has expired; open it from the ourchive app again")
 	}
 	owner, err := s.activeDeviceOwner(ctx, deviceID)
 	if errors.Is(err, ErrDeviceInactive) || (err == nil && owner != userID) {

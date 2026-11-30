@@ -232,7 +232,7 @@ func runProbe() {
 
 func runEnroll(args []string) {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
-	hubURL := fs.String("hub", "http://localhost:8080", "Ourchive Hub URL")
+	hubURL := fs.String("hub", "http://localhost:8080", "ourchive hub URL")
 	token := fs.String("token", "", "One-time enrollment token from Contribution settings")
 	name := fs.String("name", "", "Display name for this machine (defaults to hostname)")
 	cfgPath := fs.String("config", "", "Path to save agent configuration (default: $HOME/.config/ourchive/hubs/<hub>.json)")
@@ -272,7 +272,7 @@ func runEnroll(args []string) {
 // in the Ourchive app, and no token or password is typed here.
 func runPair(args []string) {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
-	hubURL := fs.String("hub", "", "Ourchive hub address, e.g. https://archive.example.com")
+	hubURL := fs.String("hub", "", "ourchive hub address, e.g. https://archive.example.com")
 	name := fs.String("name", "", "Name for this server (defaults to hostname)")
 	cfgPath := fs.String("config", "", "Path to save agent configuration (default: $HOME/.config/ourchive/hubs/<hub>.json)")
 	readOnly := fs.Bool("read-only", false, "Never accept remote file uploads, mkdir, or deletes on this machine")
@@ -294,7 +294,7 @@ func runPair(args []string) {
 		OnCode: func(code, fingerprint string, expires time.Time) {
 			fmt.Printf("\nPairing code:  %s\n", code)
 			fmt.Printf("Fingerprint:   %s\n\n", fingerprint)
-			fmt.Println("In the Ourchive app, open Contribution → Add a server and enter this code.")
+			fmt.Println("In the ourchive app, open Contribution → Add a server and enter this code.")
 			fmt.Println("Check that the app shows the same fingerprint before approving.")
 			if !expires.IsZero() {
 				fmt.Printf("The code works until %s. Waiting for approval (Ctrl+C to cancel)…\n", expires.Local().Format("15:04"))
@@ -306,7 +306,7 @@ func runPair(args []string) {
 	}
 	if res.Linked {
 		fmt.Printf("\nMoved machine %q (node_id: %s) onto key sign-in; its shared folders and settings stay\n", res.DisplayName, res.NodeID)
-		fmt.Println("Removing it from your devices in the Ourchive app now disconnects it. No restart needed.")
+		fmt.Println("Removing it from your devices in the ourchive app now disconnects it. No restart needed.")
 		return
 	}
 	if res.Reconnected {
@@ -371,7 +371,7 @@ func runDaemon(args []string) {
 
 	lock, err := agentcore.AcquireInstanceLockWait("ourchive-agent", 15*time.Second)
 	if err != nil {
-		log.Fatalf("%v; if the Ourchive desktop app is running it already contributes this computer, so quit it or stop this service (`ourchive-agent service uninstall`)", err)
+		log.Fatalf("%v; if the ourchive desktop app is running it already contributes this computer, so quit it or stop this service (`ourchive-agent service uninstall`)", err)
 	}
 	defer lock.Release()
 
@@ -548,7 +548,7 @@ func runStatus(args []string) {
 	defer cancel()
 	c, err := ipc.Dial(ctx, *socket)
 	if err != nil {
-		fmt.Println("No Ourchive service is running for this user. Start `ourchive-agent run` or the desktop app.")
+		fmt.Println("No ourchive service is running for this user. Start `ourchive-agent run` or the desktop app.")
 		os.Exit(1)
 	}
 	defer c.Close()

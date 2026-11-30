@@ -63,7 +63,7 @@ export function IdentityLayer() {
     <>
       <ModalDialog
         open={panel === "identity"}
-        title="Your Ourchive identity"
+        title="Your ourchive identity"
         onClose={() => {
           setWizardActive(false);
           if (panelRef.current === "identity") setPanel(null);
@@ -977,7 +977,7 @@ function JoinFlow({
     return (
       <div className="form-stack">
         <p className="page-sub" style={{ marginTop: 0 }}>
-          Joining with an invite needs an Ourchive identity on this device. It takes a minute and works for every hub
+          Joining with an invite needs an ourchive identity on this device. It takes a minute and works for every hub
           you join later.
         </p>
         <div className="modal-actions">

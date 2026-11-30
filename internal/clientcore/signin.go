@@ -253,7 +253,7 @@ func (c *Core) probeHub(hub Hub) HubInfo {
 		resp.Body.Close()
 		switch {
 		case resp.StatusCode != http.StatusOK || decErr != nil || h.Status != "ok":
-			info.Error = "this address does not look like an Ourchive hub"
+			info.Error = "this address does not look like an ourchive hub"
 		default:
 			info.Reachable = true
 			info.Name = h.HubName

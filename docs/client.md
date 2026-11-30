@@ -285,7 +285,7 @@ cd client
 go mod tidy                           # once: writes client/go.sum
 
 wails3 task build                     # builds ../web in client mode, then the app → bin/ourchive
-# Windows: .\scripts\add-start-menu-shortcut.ps1 once puts "Ourchive (dev)" (bin\ourchive.exe) in Start and search
+# Windows: .\scripts\add-start-menu-shortcut.ps1 once puts "ourchive" (bin\ourchive.exe) in Start and search
 wails3 task package                   # installer / .app / AppImage for the current OS
 wails3 task dev                       # live reload against the Vite dev server
 ```

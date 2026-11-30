@@ -143,7 +143,7 @@ func TestWebHandoffOnlyFromTheBrowserItself(t *testing.T) {
 	// their own code to sign your browser in to their account.
 	for _, site := range []string{"cross-site", "same-site", "same-origin"} {
 		code := th.webHandoffCode(appCookie)
-		th.refused(code, site, "only works when the Ourchive app opens it")
+		th.refused(code, site, "only works when the ourchive app opens it")
 		th.refused(code, "none", "already used")
 	}
 }

@@ -118,7 +118,7 @@ func main() {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("panic: %v\n%s", r, debug.Stack())
-			showFatal(fmt.Sprintf("Ourchive crashed: %v\n\nDetails: %s", r, logFile))
+			showFatal(fmt.Sprintf("ourchive crashed: %v\n\nDetails: %s", r, logFile))
 			closeLog()
 			os.Exit(2)
 		}
@@ -141,8 +141,8 @@ func main() {
 	)
 	notifier := notifications.New()
 	app := application.New(application.Options{
-		Name:        "Ourchive",
-		Description: "Ourchive desktop client",
+		Name:        "ourchive",
+		Description: "ourchive desktop client",
 		Services:    []application.Service{application.NewService(notifier)},
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(assets),
@@ -211,6 +211,7 @@ func main() {
 		ApproveFolder:   contributor.approveFolder,
 		Mobile:          isMobile,
 		ContributorNote: contributor.note,
+		CLIAgent:        contributor.cliAgent(),
 		IdentityDir:     identityDir(),
 		PreferencesPath: prefs.DefaultPath(),
 	})
@@ -225,7 +226,7 @@ func main() {
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:  "main",
-		Title: "Ourchive",
+		Title: appTitle,
 		// Desktop windows start hidden and are sized and shown by windowController once the app
 		// runs and the screen's usable area is known; Wails starts the process DPI-aware.
 		Width:            420,
@@ -321,7 +322,7 @@ func handleDeepLink(core *clientcore.Core, shell *wailsShell, link string) {
 	go func() {
 		if err := core.HandleDeepLink(link); err != nil {
 			log.Printf("deep link rejected: %v", err)
-			shell.Notify("Ourchive", err.Error())
+			shell.Notify("ourchive", err.Error())
 		}
 	}()
 }

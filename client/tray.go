@@ -64,7 +64,7 @@ func loginEntry() (loginstart.Entry, error) {
 		Name:        "Ourchive",
 		Label:       "com.ourchive.service",
 		Unit:        "ourchive",
-		Description: "Ourchive background service (sharing and hub sign-in)",
+		Description: "ourchive background service (sharing and hub sign-in)",
 		Exe:         exe,
 		Args:        []string{serviceFlag},
 		Legacy:      []string{backgroundFlag},
@@ -101,7 +101,7 @@ func (t *tray) start() {
 	t.systray = t.app.SystemTray.New()
 	t.menu = t.app.Menu.New()
 
-	t.menu.Add("Open Ourchive").OnClick(func(*application.Context) { t.host.openWindow() })
+	t.menu.Add("Open ourchive").OnClick(func(*application.Context) { t.host.openWindow() })
 	t.menu.AddSeparator()
 	t.statusRow = t.menu.Add("Not contributing").SetEnabled(false)
 	t.retryRow = t.menu.Add("Retry connections").OnClick(func(*application.Context) {
@@ -117,7 +117,7 @@ func (t *tray) start() {
 		}
 	})
 	t.menu.AddSeparator()
-	t.menu.Add("Quit Ourchive").OnClick(func(*application.Context) { t.app.Quit() })
+	t.menu.Add("Quit ourchive").OnClick(func(*application.Context) { t.app.Quit() })
 
 	t.systray.SetMenu(t.menu)
 	t.systray.OnClick(func() { t.host.openWindow() })
@@ -147,7 +147,7 @@ func (t *tray) setStartAtLogin(on bool) {
 	}
 	if err != nil {
 		log.Printf("start at login: %v", err)
-		t.host.notify("Ourchive", "Could not change Start at login: "+err.Error())
+		t.host.notify("ourchive", "Could not change Start at login: "+err.Error())
 		t.loginRow.SetChecked(!on)
 		t.menu.Update()
 		return
@@ -173,9 +173,9 @@ func (t *tray) render(st clientcore.State) {
 	// Tell the user once when everything has stopped retrying, and once when it recovers.
 	switch {
 	case summary == agentstatus.SummaryFailed && prev != agentstatus.SummaryFailed:
-		t.host.notify("Ourchive can't reach your hubs", "Contributing is paused. Choose Retry connections in the tray when you're back online.")
+		t.host.notify("ourchive can't reach your hubs", "Contributing is paused. Choose Retry connections in the tray when you're back online.")
 	case prev == agentstatus.SummaryFailed && summary == agentstatus.SummaryOK:
-		t.host.notify("Ourchive reconnected", "This computer is contributing again.")
+		t.host.notify("ourchive reconnected", "This computer is contributing again.")
 	}
 }
 

@@ -39,7 +39,7 @@ export function ClientAuthorizePrompt({ user, pending, onDone }: { user: User; p
   }
 
   return (
-    <ModalDialog open title="Sign in to the Ourchive app" onClose={close}>
+    <ModalDialog open title="Sign in to the ourchive app" onClose={close}>
       <div className="form-stack">
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <Monitor size={18} strokeWidth={1.5} />
@@ -49,11 +49,11 @@ export function ClientAuthorizePrompt({ user, pending, onDone }: { user: User; p
         </div>
         {sent ? (
           <p className="page-sub" style={{ marginTop: 0 }}>
-            Your browser should hand you back to the Ourchive app now. You can close this tab.
+            Your browser should hand you back to the ourchive app now. You can close this tab.
           </p>
         ) : (
           <p className="page-sub" style={{ marginTop: 0 }}>
-            The Ourchive desktop app on this computer asked to sign in to this hub as you. Continue only if you just
+            The ourchive desktop app on this computer asked to sign in to this hub as you. Continue only if you just
             started this from the app.
           </p>
         )}

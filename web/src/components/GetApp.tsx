@@ -99,7 +99,7 @@ interface GetAppProps {
 
 export function GetApp({
   href = openAppLink(),
-  openLabel = "Open Ourchive app",
+  openLabel = "Open ourchive app",
   blurb = "The desktop app keeps this computer connected in the background and stays out of your way in the tray.",
   variant = "card",
 }: GetAppProps) {
@@ -129,7 +129,7 @@ export function GetApp({
       {variant === "card" && (
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <Monitor size={18} strokeWidth={1.5} />
-          <strong>Ourchive desktop app</strong>
+          <strong>ourchive desktop app</strong>
           {info?.version && <span className="tag-chip mono">{info.version}</span>}
         </div>
       )}

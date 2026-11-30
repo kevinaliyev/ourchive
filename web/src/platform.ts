@@ -149,6 +149,8 @@ export interface ClientState {
     contributor_note?: string;
     /** The app's own background service holds this computer's sharing but doesn't answer. */
     service_stuck?: boolean;
+    /** What ourchive-agent (the command-line agent) does here that the app can take over. */
+    cli_agent?: string;
     hostname?: string;
   };
   hubs: ClientHub[];
@@ -302,6 +304,9 @@ export const clientBridge = {
     }),
   /** When the app's background service doesn't answer: try it again, or stop it and share from the window. */
   serviceAction: (action: "retry" | "stop") => post<{ ok: boolean }>("/_client/agent/service", { action }),
+  /** Takes over from ourchive-agent (platform.cli_agent); says what happened. */
+  takeOverFromCLI: () =>
+    post<{ ok: boolean; message?: string }>("/_client/agent/service", { action: "take-over" }),
   saveBlob: (blob: Blob, filename: string) =>
     bridge<{ saved: boolean; path: string }>(`/_client/save-blob?filename=${encodeURIComponent(filename)}`, {
       method: "POST",

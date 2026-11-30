@@ -40,9 +40,9 @@ func (s *wailsShell) PickPath(folder bool) (string, error) {
 		CanChooseFiles(!folder).
 		CanCreateDirectories(folder)
 	if folder {
-		d = d.SetTitle("Choose a folder to share with Ourchive")
+		d = d.SetTitle("Choose a folder to share with ourchive")
 	} else {
-		d = d.SetTitle("Choose a file to reference in Ourchive")
+		d = d.SetTitle("Choose a file to reference in ourchive")
 	}
 	if s.window != nil {
 		d = d.AttachToWindow(s.window)

@@ -10,9 +10,45 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
+
+// thumbSlots limits how many thumbnails this machine makes at once. Each one is an ffmpeg process
+// that decodes the whole source image or video frame, and a grid of photos asks for dozens at
+// the same moment; without a limit they all ran in parallel and took the host's CPU and memory.
+var thumbSlots = newSlots(thumbConcurrency(runtime.NumCPU()))
+
+// thumbConcurrency is half the CPUs, at least 1 and at most 4.
+func thumbConcurrency(cpus int) int {
+	n := cpus / 2
+	if n < 1 {
+		n = 1
+	}
+	if n > 4 {
+		n = 4
+	}
+	return n
+}
+
+// slots is a counting semaphore whose wait ends with the request.
+type slots chan struct{}
+
+func newSlots(n int) slots { return make(slots, n) }
+
+// acquire waits for a free slot, or returns ctx's error once the viewer has gone (scrolled past,
+// closed the folder) so a long queue doesn't make thumbnails nobody will see.
+func (s slots) acquire(ctx context.Context) error {
+	select {
+	case s <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s slots) release() { <-s }
 
 // handleThumb lazily generates a small WebP thumbnail for images and videos via ffmpeg
 // (or falls back to serving small images directly when ffmpeg is not installed).
@@ -63,6 +99,10 @@ func (s *AgentServer) handleThumb(w http.ResponseWriter, r *http.Request) {
 
 	if ffmpegPath, err := exec.LookPath("ffmpeg"); err == nil && mimeType != "image/svg+xml" {
 		f.Close()
+		if err := thumbSlots.acquire(r.Context()); err != nil {
+			return // the viewer went away while this waited
+		}
+		defer thumbSlots.release()
 		thumbCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
 
@@ -120,7 +160,8 @@ func (s *AgentServer) handleThumb(w http.ResponseWriter, r *http.Request) {
 
 func generateWebPThumb(ctx context.Context, ffmpegPath, inputPath string, isVideo bool) ([]byte, error) {
 	run := func(seek string) ([]byte, error) {
-		args := []string{"-hide_banner", "-loglevel", "error"}
+		// One thread each: thumbSlots already decides how many run side by side.
+		args := []string{"-hide_banner", "-loglevel", "error", "-threads", "1"}
 		if seek != "" {
 			args = append(args, "-ss", seek)
 		}

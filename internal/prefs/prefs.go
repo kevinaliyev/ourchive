@@ -85,7 +85,7 @@ var comments = map[string]string{
 	KeyUploadCap:        "this device's upload cap in Mbps, split across hubs (0 = none)",
 }
 
-const fileHeader = `# Ourchive preferences. The app keeps this file and its own settings in step:
+const fileHeader = `# ourchive preferences. The app keeps this file and its own settings in step:
 # edit either one. This file never holds passwords or keys.
 `
 

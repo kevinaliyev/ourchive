@@ -1,3 +1,9 @@
+// Package service registers the command-line agent (`ourchive-agent run`) to start when the user
+// logs in, per user and without admin rights: `ourchive-agent service install` and `uninstall`.
+//
+// The desktop app reads it too. On a computer where `ourchive-agent` was installed this way
+// before the app, the app offers to take over (Registered, then Uninstall), so the agent's
+// console window stops opening at login and the app's background service shares instead.
 package service
 
 import (
@@ -7,11 +13,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/ourchive/ourchive/internal/procutil"
 )
 
 const (
 	taskName      = "OurchiveAgent"
 	winRunRegPath = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+	darwinLabel   = "com.ourchive.agent"
+	linuxUnit     = "ourchive-agent.service"
 )
 
 // Install registers the agent binary to start silently on user login (no admin/UAC required).
@@ -33,20 +43,18 @@ func Install(exePath string) (string, error) {
 		return fmt.Sprintf("Installed Windows user startup entry %q -> %s", taskName, absExe), nil
 
 	case "darwin":
-		home, err := os.UserHomeDir()
+		plistPath, err := darwinPlistPath()
 		if err != nil {
 			return "", err
 		}
-		dir := filepath.Join(home, "Library", "LaunchAgents")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
 			return "", err
 		}
-		plistPath := filepath.Join(dir, "com.ourchive.agent.plist")
 		plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>com.ourchive.agent</string>
+  <key>Label</key><string>%s</string>
   <key>ProgramArguments</key>
   <array>
     <string>%s</string>
@@ -56,7 +64,7 @@ func Install(exePath string) (string, error) {
   <key>KeepAlive</key><true/>
 </dict>
 </plist>
-`, absExe)
+`, darwinLabel, absExe)
 		if err := os.WriteFile(plistPath, []byte(plist), 0o644); err != nil {
 			return "", err
 		}
@@ -65,17 +73,15 @@ func Install(exePath string) (string, error) {
 		return fmt.Sprintf("Installed macOS LaunchAgent at %s", plistPath), nil
 
 	default: // linux
-		home, err := os.UserHomeDir()
+		unitPath, err := linuxUnitPath()
 		if err != nil {
 			return "", err
 		}
-		dir := filepath.Join(home, ".config", "systemd", "user")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
 			return "", err
 		}
-		unitPath := filepath.Join(dir, "ourchive-agent.service")
 		unit := fmt.Sprintf(`[Unit]
-Description=Ourchive Share & Compute Agent
+Description=ourchive share & compute agent
 After=network-online.target
 
 [Service]
@@ -90,43 +96,35 @@ WantedBy=default.target
 			return "", err
 		}
 		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
-		_ = exec.Command("systemctl", "--user", "enable", "--now", "ourchive-agent.service").Run()
+		_ = exec.Command("systemctl", "--user", "enable", "--now", linuxUnit).Run()
 		return fmt.Sprintf("Installed systemd user service at %s", unitPath), nil
 	}
 }
 
-// Uninstall removes the user-level auto-start registration.
-func Uninstall() (string, error) {
-	switch runtime.GOOS {
-	case "windows":
-		// Remove HKCU Run entry (and any legacy scheduled task if present).
-		_ = exec.Command("schtasks", "/Delete", "/F", "/TN", taskName).Run()
-		cmd := exec.Command("reg", "delete", winRunRegPath, "/v", taskName, "/f")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return "", fmt.Errorf("remove Windows startup entry: %w (%s)", err, strings.TrimSpace(string(out)))
-		}
-		return fmt.Sprintf("Removed Windows startup entry %q", taskName), nil
+// Uninstall removes the user-level auto-start registration. It starts no console window, so the
+// desktop app can call it too. Nothing registered is not an error.
+func Uninstall() (string, error) { return uninstall() }
 
-	case "darwin":
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		plistPath := filepath.Join(home, "Library", "LaunchAgents", "com.ourchive.agent.plist")
-		_ = exec.Command("launchctl", "unload", plistPath).Run()
-		_ = os.Remove(plistPath)
-		return fmt.Sprintf("Removed macOS LaunchAgent %s", plistPath), nil
+// Registered reports whether `ourchive-agent run` is registered to start at login for this user.
+func Registered() (bool, error) { return registered() }
 
-	default:
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		unitPath := filepath.Join(home, ".config", "systemd", "user", "ourchive-agent.service")
-		_ = exec.Command("systemctl", "--user", "disable", "--now", "ourchive-agent.service").Run()
-		_ = os.Remove(unitPath)
-		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
-		return fmt.Sprintf("Removed systemd user service %s", unitPath), nil
+func darwinPlistPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
 	}
+	return filepath.Join(home, "Library", "LaunchAgents", darwinLabel+".plist"), nil
+}
+
+func linuxUnitPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "systemd", "user", linuxUnit), nil
+}
+
+// hidden runs a helper command without a console window and ignores its result.
+func hidden(name string, args ...string) {
+	_ = procutil.Hide(exec.Command(name, args...)).Run()
 }

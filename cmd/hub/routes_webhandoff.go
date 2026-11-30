@@ -80,12 +80,12 @@ func (h *hubApp) registerWebHandoffRoutes(appMux *http.ServeMux) {
 		// nobody can send you their own code to sign your browser in to their account.
 		if site := strings.ToLower(r.Header.Get("Sec-Fetch-Site")); site != "" && site != "none" {
 			idSvc.DiscardWebHandoff(r.Context(), code)
-			refuse("this sign-in link only works when the Ourchive app opens it; use Open in your browser in the app", "opened from a page ("+site+")", nil)
+			refuse("this sign-in link only works when the ourchive app opens it; use Open in your browser in the app", "opened from a page ("+site+")", nil)
 			return
 		}
 		res, err := idSvc.RedeemWebHandoff(r.Context(), code)
 		if err != nil {
-			msg := "this sign-in link didn't work; open it from the Ourchive app again"
+			msg := "this sign-in link didn't work; open it from the ourchive app again"
 			var pe *hubidentity.Error
 			if errors.As(err, &pe) {
 				msg = pe.Msg

@@ -104,8 +104,8 @@ type fileHeader struct {
 }
 
 var (
-	ErrNotIdentityFile = errors.New("identity: not an Ourchive identity file")
-	ErrFileVersion     = errors.New("identity: identity file was made by a newer version of Ourchive")
+	ErrNotIdentityFile = errors.New("identity: not an ourchive identity file")
+	ErrFileVersion     = errors.New("identity: identity file was made by a newer version of ourchive")
 	ErrUnlock          = errors.New("identity: wrong password or secret key, or the file is damaged")
 	ErrNeedSecretKey   = errors.New("identity: this identity file also needs its secret key")
 	ErrWeakPassword    = fmt.Errorf("identity: a password-only identity file needs a password of at least %d characters", MinPasswordOnlyLength)

@@ -11,11 +11,11 @@ import (
 // Describe turns client state into the tray's status row and tooltip.
 func Describe(st clientcore.State) (label, tooltip string) {
 	if !st.Platform.Contributor {
-		return "Not contributing on this computer", "Ourchive"
+		return "Not contributing on this computer", "ourchive"
 	}
 	total := len(st.Agent)
 	if total == 0 {
-		return "Not contributing yet", "Ourchive"
+		return "Not contributing yet", "ourchive"
 	}
 	connected := 0
 	var problems []string
@@ -42,7 +42,7 @@ func Describe(st clientcore.State) (label, tooltip string) {
 	if total != 1 {
 		label += "s"
 	}
-	tooltip = "Ourchive: " + label
+	tooltip = "ourchive: " + label
 	if len(problems) > 0 {
 		tooltip += "\n" + strings.Join(problems, "\n")
 	}

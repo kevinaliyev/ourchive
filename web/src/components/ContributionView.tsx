@@ -311,7 +311,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
     if (
       !(await askConfirm(
         `"${m.name}" has been ${m.health === "missing" ? "missing" : "unavailable"} since ${since}.\n\n` +
-          "Remove this share from Ourchive? Nothing on the disk is deleted, but links and tags that point into it stop working. " +
+          "Remove this share from ourchive? Nothing on the disk is deleted, but links and tags that point into it stop working. " +
           "You can share the folder again later.",
         { title: "Remove share", confirmLabel: "Remove share", danger: true },
       ))
@@ -1021,8 +1021,8 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                 <GetApp
                   variant="inline"
                   href={enrollDeepLink(enrollResult.token, machineName.trim() || undefined)}
-                  openLabel="Open in Ourchive app"
-                  blurb="Have the Ourchive desktop app on this computer? Connect it in one click instead. The app asks you to confirm first."
+                  openLabel="Open in ourchive app"
+                  blurb="Have the ourchive desktop app on this computer? Connect it in one click instead. The app asks you to confirm first."
                 />
               </div>
             )}

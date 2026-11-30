@@ -277,7 +277,7 @@ func (m *OIDCManager) CompleteCallback(ctx context.Context, providerID, code, st
 
 	// 3. New user: require an invite key (maintains strict invite-only policy).
 	if st.InviteCode == "" {
-		return nil, errors.New("no existing Ourchive account matches this login — paste your invite key first to register")
+		return nil, errors.New("no existing ourchive account matches this login — paste your invite key first to register")
 	}
 	if name == "" {
 		name = email

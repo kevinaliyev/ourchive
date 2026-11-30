@@ -10,7 +10,7 @@ import (
 // showFatal pops a native error box. The Windows build has no console, so without this a startup
 // failure would just look like the app closing by itself.
 func showFatal(msg string) {
-	title, _ := syscall.UTF16PtrFromString("Ourchive")
+	title, _ := syscall.UTF16PtrFromString("ourchive")
 	text, _ := syscall.UTF16PtrFromString(msg)
 	const mbIconError = 0x10
 	_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(

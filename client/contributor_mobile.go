@@ -37,5 +37,8 @@ func (c *contributor) stop()                {}
 func (c *contributor) retryAll()            {}
 func (c *contributor) onServiceQuit(func()) {}
 
+// cliAgent: phones have no command-line agent to take over from.
+func (c *contributor) cliAgent() clientcore.CLIAgent { return nil }
+
 // runServiceMode: phones and tablets don't contribute storage, so there is no background service.
 func runServiceMode() int { return 1 }

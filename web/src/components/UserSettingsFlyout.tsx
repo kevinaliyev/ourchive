@@ -106,7 +106,7 @@ export function UserSettingsFlyout({
   async function handleUnlink() {
     if (
       !(await askConfirm(
-        "Unlink the Ourchive app from this account?\n\nYour app installs and servers stop signing in here, and machines connected with them disconnect. " +
+        "Unlink the ourchive app from this account?\n\nYour app installs and servers stop signing in here, and machines connected with them disconnect. " +
           "Your password and passkeys keep working. To use the app again, link it from the app.",
         { title: "Unlink the app", confirmLabel: "Unlink", danger: true },
       ))
@@ -414,7 +414,7 @@ export function UserSettingsFlyout({
           </div>
 
           <p className="field-hint" style={{ margin: 0 }}>
-            Optional. A passkey signs you in to this website only. It isn&apos;t your Ourchive identity, which stays in
+            Optional. A passkey signs you in to this website only. It isn&apos;t your ourchive identity, which stays in
             the app and needs no passkey.
           </p>
 
@@ -497,7 +497,7 @@ export function UserSettingsFlyout({
               <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "6px 0" }} />
               <strong>Linked app identity</strong>
               <p className="inline-muted" style={{ margin: 0 }}>
-                The Ourchive app signs in to this account with a key
+                The ourchive app signs in to this account with a key
                 {activeKeys.length === 1 ? ` (${activeKeys[0].fingerprint})` : "s"}, from{" "}
                 {activeDevices.length === 0
                   ? "no devices yet"

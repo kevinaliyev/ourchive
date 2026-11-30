@@ -197,20 +197,20 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
 
         <h1 id="signin-heading" className="page-title" style={{ marginTop: 16 }}>
           {!initialized
-            ? "Initialize Ourchive Hub"
+            ? "Initialize ourchive Hub"
             : mode === "invite"
               ? "Join with an invite key"
               : "Sign in to your archive"}
         </h1>
         <p className="page-sub" style={{ marginBottom: 24 }}>
           {!initialized
-            ? "Create the first Host Admin account for this Ourchive instance."
+            ? "Create the first Host Admin account for this ourchive instance."
             : mode === "invite"
               ? "Registration is invite-only. Enter your key to create an account."
               : appBrowserSignIn
                 ? "Sign in once and the app stays signed in to this hub."
                 : webLogin && appFirst
-                  ? "Your Ourchive identity signs you in. It's your key, kept in the app on this computer."
+                  ? "Your ourchive identity signs you in. It's your key, kept in the app on this computer."
                   : "Use your email or username and password to access shared nodes."}
         </p>
         {notice && (
@@ -476,7 +476,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
                 ))}
                 {passkeysAvailable && (
                   <span className="field-hint">
-                    Passkeys are an optional way to sign in to this website. They&apos;re separate from your Ourchive
+                    Passkeys are an optional way to sign in to this website. They&apos;re separate from your ourchive
                     identity.
                   </span>
                 )}

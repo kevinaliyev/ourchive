@@ -526,7 +526,7 @@ To stop them without losing anything, disable them instead.`,
               <div>
                 <h2 className="section-title">Members</h2>
                 <p className="page-sub">
-                  Accounts with access to this Ourchive hub, their invite lineage, and trusted inviter permissions.
+                  Accounts with access to this ourchive hub, their invite lineage, and trusted inviter permissions.
                 </p>
               </div>
               <div style={{ display: "flex", gap: 8 }}>

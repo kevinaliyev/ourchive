@@ -88,7 +88,7 @@ export function AdminDevConsole({
     {
       id: 1,
       kind: "warn",
-      text: "Ourchive Admin Console — type 'help' for commands, '~' or Esc to hide.",
+      text: "ourchive Admin Console — type 'help' for commands, '~' or Esc to hide.",
     },
   ]);
   const nextId = useRef(2);
@@ -552,7 +552,7 @@ export function AdminDevConsole({
     <div
       className={`dev-console-overlay ${open ? "open" : ""}`}
       role="dialog"
-      aria-label="Ourchive Admin Dev Console"
+      aria-label="ourchive Admin Dev Console"
       aria-hidden={!open}
     >
       <div className="dev-console-head">

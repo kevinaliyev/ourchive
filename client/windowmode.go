@@ -2,12 +2,42 @@ package main
 
 import (
 	"log"
+	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/ourchive/ourchive/client/internal/winlayout"
 	"github.com/ourchive/ourchive/internal/clientcore"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+// appTitle is the window's title with no hub in use.
+const appTitle = "ourchive"
+
+// titleFor is the window's title: "ourchive - <hub>" for the hub in use, named by the label it
+// was saved with, else the name the hub gives itself, else its address.
+func titleFor(st clientcore.State) string {
+	for _, h := range st.Hubs {
+		if h.ID != st.ActiveHubID {
+			continue
+		}
+		label := strings.TrimSpace(h.Name)
+		if label == "" && h.Info != nil {
+			label = strings.TrimSpace(h.Info.Name)
+		}
+		if label == "" {
+			label = h.URL
+			if u, err := url.Parse(h.URL); err == nil && u.Host != "" {
+				label = u.Host
+			}
+		}
+		if label == "" {
+			break
+		}
+		return appTitle + " - " + label
+	}
+	return appTitle
+}
 
 // windowController sizes the one app window to its purpose: a compact, phone-sized window while
 // nobody is signed in (so the login isn't lost in a huge frame), and the full window once a hub is
@@ -17,9 +47,23 @@ import (
 type windowController struct {
 	window *application.WebviewWindow
 
-	mu   sync.Mutex
-	mode winlayout.Mode
-	set  bool
+	mu    sync.Mutex
+	mode  winlayout.Mode
+	set   bool
+	title string
+}
+
+// setTitle shows title in the title bar, taskbar and Alt+Tab, when it changed. Call it on the
+// main thread.
+func (c *windowController) setTitle(title string) {
+	c.mu.Lock()
+	if c.title == title {
+		c.mu.Unlock()
+		return
+	}
+	c.title = title
+	c.mu.Unlock()
+	c.window.SetTitle(title)
 }
 
 // modeFor is the window the current state calls for.
@@ -63,18 +107,25 @@ func (c *windowController) apply(mode winlayout.Mode) {
 }
 
 // follow applies the window for the current state, shows the window unless the app was started in
-// the background, and then keeps the window matched to sign-in changes. Run it from the
-// ApplicationStarted event.
+// the background, and then keeps the window's size and title matched to sign-in and hub changes.
+// Run it from the ApplicationStarted event.
 func (c *windowController) follow(core *clientcore.Core, shell *wailsShell, startHidden bool) {
 	updates, _ := core.Subscribe()
+	update := func() {
+		st := core.Snapshot()
+		mode, title := modeFor(st), titleFor(st)
+		application.InvokeSync(func() {
+			c.apply(mode)
+			c.setTitle(title)
+		})
+	}
 	go func() {
-		application.InvokeSync(func() { c.apply(modeFor(core.Snapshot())) })
+		update()
 		if !startHidden {
 			shell.ShowWindow()
 		}
 		for range updates {
-			mode := modeFor(core.Snapshot())
-			application.InvokeSync(func() { c.apply(mode) })
+			update()
 		}
 	}()
 }

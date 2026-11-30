@@ -176,3 +176,75 @@ func TestStuckServiceSaysWhyAndOffersAWayOut(t *testing.T) {
 		t.Fatalf("calls %v", got)
 	}
 }
+
+// cliAgent stands in for the desktop app's take-over from `ourchive-agent`.
+type cliAgent struct {
+	mu    sync.Mutex
+	note  string
+	err   error
+	calls int
+}
+
+func (a *cliAgent) CLIAgentNote() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.note
+}
+
+func (a *cliAgent) TakeOverFromCLI(context.Context) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if a.err != nil {
+		return "", a.err
+	}
+	a.note = ""
+	return "taken over", nil
+}
+
+func TestTakeOverFromTheCommandLineAgent(t *testing.T) {
+	h := newHarness(t, true)
+	takeOver := func(header map[string]string) (int, map[string]any) {
+		t.Helper()
+		resp, body := h.do(t, http.MethodPost, "/_client/agent/service", map[string]string{"action": "take-over"}, header)
+		var out map[string]any
+		_ = json.Unmarshal(body, &out)
+		return resp.StatusCode, out
+	}
+
+	// Without the hook (phones, the website's tests) there's nothing to take over.
+	if code, _ := takeOver(bridge); code != http.StatusConflict {
+		t.Fatalf("without a CLIAgent: HTTP %d", code)
+	}
+
+	cli := &cliAgent{note: "ourchive-agent starts at login here.", err: errors.New("couldn't stop it")}
+	h.core.opts.CLIAgent = cli
+	if st := h.core.Snapshot(); st.Platform.CLIAgent != cli.note || !st.Platform.Contributor {
+		t.Fatalf("platform with ourchive-agent at login = %+v", st.Platform)
+	}
+	if code, _ := takeOver(nil); code != http.StatusForbidden {
+		t.Fatalf("without the bridge header: HTTP %d", code)
+	}
+	if cli.calls != 0 {
+		t.Fatal("a request without the bridge header took over")
+	}
+	if code, _ := takeOver(bridge); code != http.StatusBadGateway {
+		t.Fatalf("a take-over that fails: HTTP %d", code)
+	}
+	if h.core.Snapshot().Platform.CLIAgent == "" {
+		t.Fatal("the offer went away after a failed take-over")
+	}
+
+	cli.mu.Lock()
+	cli.err = nil
+	cli.mu.Unlock()
+	if code, out := takeOver(bridge); code != http.StatusOK || out["message"] != "taken over" {
+		t.Fatalf("take-over: HTTP %d %v", code, out)
+	}
+	if st := h.core.Snapshot(); st.Platform.CLIAgent != "" {
+		t.Fatalf("still offered after taking over: %+v", st.Platform)
+	}
+	if code, _ := takeOver(bridge); code != http.StatusConflict || cli.calls != 2 {
+		t.Fatalf("a second take-over: HTTP %d after %d calls", code, cli.calls)
+	}
+}

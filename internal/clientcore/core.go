@@ -92,6 +92,9 @@ type PlatformInfo struct {
 	// ServiceStuck means the app's own background service holds this computer's sharing but
 	// doesn't answer; the UI offers to try again or to stop it (StuckService).
 	ServiceStuck bool `json:"service_stuck,omitempty"`
+	// CLIAgent says what the command-line agent (`ourchive-agent`) does on this computer that the
+	// app can take over (CLIAgent.TakeOverFromCLI): it starts at login, or holds the sharing.
+	CLIAgent string `json:"cli_agent,omitempty"`
 	// Hostname is the name enrollment uses when the user leaves the machine name empty.
 	Hostname string `json:"hostname,omitempty"`
 }
@@ -123,6 +126,8 @@ type Options struct {
 	Mobile bool
 	// ContributorNote is shown when Agent is nil, e.g. "another agent is already running".
 	ContributorNote string
+	// CLIAgent, when set, lets the app take over from the command-line agent on this computer.
+	CLIAgent CLIAgent
 	// HTTPClient is used for direct calls to hubs (health, sign-in exchange, downloads).
 	HTTPClient *http.Client
 	// Transport is used by the API proxy when Sessions is nil. Nil means a clone of
@@ -519,6 +524,9 @@ func (c *Core) Snapshot() State {
 	}
 	if problem := c.serviceProblem(); problem != "" {
 		st.Platform.Contributor, st.Platform.ContributorNote, st.Platform.ServiceStuck = false, problem, true
+	}
+	if c.opts.CLIAgent != nil {
+		st.Platform.CLIAgent = c.opts.CLIAgent.CLIAgentNote()
 	}
 	st.AgentSummary = agentstatus.Summarize(st.Agent)
 	st.Identity = c.identityView()

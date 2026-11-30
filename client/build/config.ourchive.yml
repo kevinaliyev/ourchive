@@ -6,11 +6,11 @@
 version: '3'
 
 info:
-  companyName: "Ourchive"
-  productName: "Ourchive"
+  companyName: "ourchive"
+  productName: "ourchive"
   productIdentifier: "com.ourchive.client"
-  description: "Ourchive desktop client"
-  copyright: "(c) Ourchive contributors"
+  description: "ourchive desktop client"
+  copyright: "(c) ourchive contributors"
   comments: "Peer-to-peer storage for invite-only groups"
   version: "0.4.0"
 
@@ -46,4 +46,4 @@ dev_mode:
 # Info.plist on macOS and the .desktop file on Linux.
 protocols:
   - scheme: ourchive
-    description: Ourchive
+    description: ourchive

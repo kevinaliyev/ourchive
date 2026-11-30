@@ -97,7 +97,7 @@ func NewPasskeyManager(authSvc *Service, publicHubURL string) (*PasskeyManager, 
 	}
 
 	wa, err := webauthn.New(&webauthn.Config{
-		RPDisplayName: "Ourchive",
+		RPDisplayName: "ourchive",
 		RPID:          rpID,
 		RPOrigins:     origins,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
@@ -114,7 +114,7 @@ func NewPasskeyManager(authSvc *Service, publicHubURL string) (*PasskeyManager, 
 		authSvc:  authSvc,
 		wa:       wa,
 		rpID:     rpID,
-		rpName:   "Ourchive",
+		rpName:   "ourchive",
 		sessions: map[string]pendingCeremony{},
 	}, nil
 }

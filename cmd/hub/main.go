@@ -93,7 +93,7 @@ func main() {
 		if u, err := url.Parse(publicHubURL); err == nil && u.Hostname() != "" {
 			hubName = u.Hostname()
 		} else {
-			hubName = "Ourchive"
+			hubName = "ourchive"
 		}
 	}
 	agentDownloadURL := strings.TrimRight(os.Getenv("OURCHIVE_AGENT_DOWNLOAD_URL"), "/")

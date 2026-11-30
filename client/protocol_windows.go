@@ -33,7 +33,7 @@ func registerURLScheme() {
 	}
 
 	for _, args := range [][]string{
-		{"add", schemeKey, "/ve", "/d", "URL:Ourchive", "/f"},
+		{"add", schemeKey, "/ve", "/d", "URL:ourchive", "/f"},
 		{"add", schemeKey, "/v", "URL Protocol", "/d", "", "/f"},
 		{"add", schemeKey + `\shell\open\command`, "/ve", "/d", command, "/f"},
 	} {

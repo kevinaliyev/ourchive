@@ -5,10 +5,10 @@
 	"info": {
 		"0409": {
 			"ProductVersion": "0.4.0",
-			"CompanyName": "Ourchive",
-			"FileDescription": "Ourchive desktop client",
-			"LegalCopyright": "(c) Ourchive contributors",
-			"ProductName": "Ourchive",
+			"CompanyName": "ourchive",
+			"FileDescription": "ourchive desktop client",
+			"LegalCopyright": "(c) ourchive contributors",
+			"ProductName": "ourchive",
 			"Comments": "Peer-to-peer storage for invite-only groups"
 		}
 	}

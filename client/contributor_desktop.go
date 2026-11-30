@@ -38,8 +38,11 @@ type contributor struct {
 
 	// remote is set when the background service runs sharing (design §10): the usual case.
 	remote *remoteAgent
-	// stuck is set when the app's own service holds sharing but doesn't answer the window.
-	stuck    *stuckService
+	// stuck is set when the app's own service holds sharing but doesn't answer the window, or
+	// ourchive-agent does (its problem is then cliHeldProblem).
+	stuck *stuckService
+	// cli offers to take over from the command-line agent where it starts at login or shares.
+	cli      *cliTakeover
 	runner   *agentcore.Runner
 	lock     *agentcore.InstanceLock
 	cancel   context.CancelFunc
@@ -50,8 +53,19 @@ type contributor struct {
 // startContributor connects to the background service that runs sharing, starting it if needed,
 // so closing or crashing the window doesn't stop hosting. `ourchive-agent run`, when it holds the
 // agent lock, answers on the same socket and is used the same way. Only if no service can be
-// reached does the window run the engine itself, as before.
+// reached does the window run the engine itself, as before. Then it looks for a command-line
+// agent the app could take over from.
 func startContributor() *contributor {
+	c := connectContributor()
+	var held *stuckService
+	if c.stuck != nil && c.stuck.problem == cliHeldProblem {
+		held = c.stuck
+	}
+	c.cli = newCLITakeover(realCLIDeps(), held, c.remote != nil && !c.remote.ownService(), c.retryAll)
+	return c
+}
+
+func connectContributor() *contributor {
 	c := localContributorFuncs()
 	socket := ipc.DefaultSocketPath()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -145,10 +159,13 @@ func startInProcess(base *contributor) *contributor {
 			if owner, pid := agentcore.LockHolder(); owner == serviceLockOwner {
 				// The app's own service took the lock but its socket doesn't answer this window.
 				log.Printf("the background service (pid %d) holds this computer's sharing but doesn't answer this window", pid)
-				return stuckContributor(base, ipc.DefaultSocketPath())
+				return stuckContributor(base, ipc.DefaultSocketPath(), stuckProblem)
+			} else if owner == cliAgentOwner {
+				// `ourchive-agent run` from before the service socket: the app offers to take
+				// over (cliTakeover), then shares through its own service.
+				log.Printf("ourchive-agent (pid %d) holds this computer's sharing and doesn't answer this window", pid)
+				return stuckContributor(base, ipc.DefaultSocketPath(), cliHeldProblem)
 			}
-			note = "This computer is already contributing through the ourchive-agent service. " +
-				"Run `ourchive-agent service uninstall`, stop it, and restart the app to manage contributing here."
 		}
 		log.Print(note)
 		return &contributor{note: note}

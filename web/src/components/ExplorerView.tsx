@@ -930,7 +930,7 @@ export function ExplorerView({
                     className="btn btn-sm"
                     onClick={() => {
                       setSyncTargetNodeId(myNodes[0]?.id ?? "");
-                      setSyncTargetPath(`~/Ourchive-Sync/${selectedMount.name}`);
+                      setSyncTargetPath(`~/ourchive-sync/${selectedMount.name}`);
                       setSyncModalOpen(true);
                     }}
                   >

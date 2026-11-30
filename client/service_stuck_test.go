@@ -90,14 +90,15 @@ func TestServiceThatDoesntAnswerIsNamedAndRetried(t *testing.T) {
 	}
 	c.stop()
 
-	// `ourchive-agent` holding the lock keeps its own message.
+	// `ourchive-agent` holding the lock (a build from before the service socket) gets its own
+	// message, and the way out is taking over from it (cliTakeover), not stopping a service.
 	held.Release()
-	cli, err := agentcore.AcquireInstanceLock("ourchive-agent")
+	cli, err := agentcore.AcquireInstanceLock(cliAgentOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cli.Release()
-	if c := startInProcess(localContributorFuncs()); c.stuck != nil || !strings.Contains(c.note, "ourchive-agent") {
+	if c := startInProcess(localContributorFuncs()); c.stuck == nil || c.stuck.ServiceProblem() != cliHeldProblem {
 		t.Fatalf("ourchive-agent holder: stuck=%v note %q", c.stuck != nil, c.note)
 	}
 }
