@@ -130,6 +130,7 @@ func startInProcess(base *contributor) *contributor {
 		return &contributor{note: note}
 	}
 	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
+	enableHostHealth(context.Background())
 	runner := agentcore.New(agentcore.Options{MaxRetries: 5})
 	base.agent, base.runner, base.lock = runner, runner, lock
 	return base

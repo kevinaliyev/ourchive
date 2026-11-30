@@ -103,6 +103,12 @@ type Result struct {
 	At      time.Time `json:"at"`
 	// NeedsMarker is set for a healthy folder that has no marker yet; the caller may write one.
 	NeedsMarker bool `json:"needs_marker,omitempty"`
+	// VolumeID is the volume the folder's own marker recorded, for later checks (Mount.VolumeID).
+	VolumeID string `json:"volume_id,omitempty"`
+	// Accept says what accepting this status would do: "marker" (mark this folder as the
+	// share), "hash" (take a single file's new contents) or "relink" (follow a moved file).
+	// Empty when there is nothing to accept.
+	Accept string `json:"accept,omitempty"`
 }
 
 // Probe is the filesystem as the checker sees it. OSProbe is the real one; tests use fakes.
@@ -118,6 +124,9 @@ type Probe interface {
 type Checker struct {
 	Probe Probe
 	Now   func() time.Time
+	// FindByID finds a file by its recorded ID (see Baseline.FileID); nil uses the OS lookup,
+	// which only Windows has. Tests set it.
+	FindByID func(hint, id string) (string, error)
 }
 
 // NewChecker returns a Checker on the real filesystem.
@@ -163,11 +172,18 @@ func (c *Checker) CheckMount(m Mount) Result {
 		mk, err := ReadMarker(m.Path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
+			// A folder of the same name on another drive isn't this share: don't mark it.
+			if vol, present := c.Probe.Volume(m.Path); m.VolumeID != "" && present && vol != "" && vol != m.VolumeID {
+				r.Status, r.Detail, r.Accept = StatusReplaced, "a different drive is connected here, and this folder isn't marked as the share", "marker"
+				return r
+			}
 			r.NeedsMarker = true
 		case err != nil:
-			r.Status, r.Detail = StatusReplaced, err.Error()
+			r.Status, r.Detail, r.Accept = StatusReplaced, err.Error(), "marker"
 		case mk.MountID != m.ID:
-			r.Status, r.Detail = StatusReplaced, "this folder belongs to a different share"
+			r.Status, r.Detail, r.Accept = StatusReplaced, "this folder belongs to a different share", "marker"
+		default:
+			r.VolumeID = mk.VolumeID
 		}
 	}
 	return r

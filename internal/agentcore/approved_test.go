@@ -90,7 +90,7 @@ func TestFolderApprovals(t *testing.T) {
 
 func TestUnapprovedFolderIsNotMarked(t *testing.T) {
 	dir := t.TempDir()
-	out := withHealth([]protocol.FolderMount{{ID: "m", LocalPath: dir, Enabled: true, Rejected: true, NeedsApproval: true}}, false)
+	out := withHealth("https://approvals.example", []protocol.FolderMount{{ID: "m", LocalPath: dir, Enabled: true, Rejected: true, NeedsApproval: true}}, false)
 	if out[0].Health != "" {
 		t.Fatalf("an unapproved folder was checked: %q", out[0].Health)
 	}

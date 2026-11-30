@@ -339,6 +339,97 @@ export const identityBridge = {
   joinCancel: () => post<{ ok: boolean }>("/_client/identity/join/cancel"),
 };
 
+// ---- Host health (mirrors internal/hosthealth.Report; client build only) ----
+
+export type HealthStatus = "ok" | "unavailable" | "missing" | "replaced" | "moved" | "changed";
+export type HealthAction = "remove" | "relink" | "accept" | "ignore" | "unignore";
+
+/** One of this computer's shares, as this computer last checked it. */
+export interface HostHealthShare {
+  id: string;
+  name: string;
+  kind: "folder" | "file";
+  path: string;
+  status: HealthStatus;
+  detail?: string;
+  /** When this computer first saw the status. */
+  since: string;
+  ignored?: boolean;
+  /** When removing the share is (or was first) offered, for a missing or unavailable share. */
+  remove_from?: string;
+  /** Where a moved single-file share's file is now. */
+  new_path?: string;
+  actions: HealthAction[];
+}
+
+/** A file or folder a hub points to (a share link, a tag) that isn't ok. */
+export interface HostHealthFile {
+  ref: string;
+  mount_id: string;
+  share_name?: string;
+  path: string;
+  is_dir?: boolean;
+  label?: string;
+  status: HealthStatus;
+  detail?: string;
+  since: string;
+  ignored?: boolean;
+  new_path?: string;
+  actions: HealthAction[];
+}
+
+export interface HostHealthHub {
+  hub_url: string;
+  node_name?: string;
+  connected: boolean;
+  /** The hub takes relink, remove and follow-the-move from here. */
+  hub_actions: boolean;
+  read_only?: boolean;
+  last_file_check?: string;
+  next_file_check?: string;
+  file_check_busy?: boolean;
+  files_checked: number;
+  shares: HostHealthShare[];
+  files: HostHealthFile[];
+}
+
+export interface HostHealthEvent {
+  at: string;
+  hub?: string;
+  mount_id?: string;
+  ref?: string;
+  name?: string;
+  kind: "check" | "status" | "action" | "removed";
+  from?: HealthStatus;
+  to?: HealthStatus;
+  detail?: string;
+}
+
+export interface HostHealthReport {
+  hubs: HostHealthHub[];
+  /** Newest first. */
+  events: HostHealthEvent[];
+  grace_seconds: number;
+  file_check_seconds: number;
+  /** This OS can find a moved file by its ID (Windows). */
+  moved_lookup: boolean;
+  log_path?: string;
+}
+
+export interface HostHealthActionRequest {
+  hub_url: string;
+  action: HealthAction | "check-files";
+  mount_id?: string;
+  ref?: string;
+  path?: string;
+}
+
+/** The Host health page's bridge: this computer's own record, never the hub's. */
+export const hostHealthBridge = {
+  report: () => bridge<HostHealthReport>("/_client/host-health"),
+  act: (req: HostHealthActionRequest) => post<{ ok: boolean; message?: string }>("/_client/host-health/action", req),
+};
+
 /** Encodes bytes as base64 for the bridge (Go reads JSON strings into []byte that way). */
 export function bytesToBase64(bytes: Uint8Array): string {
   let out = "";

@@ -53,7 +53,9 @@ type ConnectedNode struct {
 	mu       sync.RWMutex
 	manifest protocol.NodeManifest
 	configCh chan protocol.NodeConfigUpdate
-	cancel   context.CancelFunc
+	// ctrlCh carries the hub's other control messages (host-health answers).
+	ctrlCh chan protocol.ControlEnvelope
+	cancel context.CancelFunc
 }
 
 // NodeView is the API representation of a contributor node returned to the Web UI.
@@ -91,6 +93,10 @@ type Broker struct {
 	// headers that names the hub (handshake 2), so it can't be used on another hub and doesn't
 	// land in proxy logs.
 	HubID string
+
+	// OnMountAction, when set, is told about each owner action a machine applied from its Host
+	// health page (relink, remove, repoint), for the audit log.
+	OnMountAction func(ctx context.Context, nodeID string, a protocol.MountAction)
 
 	seenMu sync.Mutex
 	seen   map[string]int64 // handshake signature -> unix time it stops being valid
@@ -531,6 +537,7 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 		NodeID:    nodeID,
 		Transport: &yamuxTransport{Session: session},
 		configCh:  make(chan protocol.NodeConfigUpdate, 8),
+		ctrlCh:    make(chan protocol.ControlEnvelope, 16),
 		cancel:    cancel,
 	}
 
@@ -581,6 +588,11 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 					writeErr <- err
 					return
 				}
+			case e := <-cn.ctrlCh:
+				if err := enc.Encode(e); err != nil {
+					writeErr <- err
+					return
+				}
 			}
 		}
 	}()
@@ -627,6 +639,10 @@ func (b *Broker) HandleAgentTunnel(w http.ResponseWriter, r *http.Request) {
 				WHERE id = ?
 			`, status, env.Manifest.OS, env.Manifest.Arch, string(capsJSON), nowStr, nodeID)
 			b.recordMountHealth(nodeID, env.Manifest.Mounts)
+		}
+		switch env.Type {
+		case protocol.ControlRefsRequest, protocol.ControlFileHealth, protocol.ControlMountAction:
+			b.handleHealthControl(connCtx, cn, env)
 		}
 	}
 }

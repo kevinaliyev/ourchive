@@ -335,10 +335,13 @@ func runDaemon(args []string) {
 		log.Printf("ourchive-agent %s starting (log file: %s)", updater.Version, logPath)
 	}
 	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
-	// The same preferences.toml as the app: hosts.upload_cap_mbps caps this machine across hubs.
+	agentcore.EnableHostHealthFiles(agentcore.HostHealthPaths())
+	// The same preferences.toml as the app: hosts.upload_cap_mbps caps this machine across hubs,
+	// and hosts.missing_grace is when removing a missing share is first offered.
 	if ps, err := prefs.Open(prefs.DefaultPath(), log.Printf); err == nil {
 		go ps.Watch(context.Background(), 5*time.Second, func(prefs.Preferences) {})
 		agentcore.SetDeviceUploadCap(func() int { return ps.Get().UploadCap() })
+		agentcore.SetMissingGrace(func() time.Duration { return ps.Get().Grace() })
 	}
 
 	var configPaths []string

@@ -96,6 +96,20 @@ const (
 	ControlHeartbeat  ControlMsgType = "heartbeat"
 	ControlConfigPush ControlMsgType = "config_push"
 	ControlConfigAck  ControlMsgType = "config_ack"
+
+	// Host health (design §11, phase 6). Hubs that understand these report agent_control >= 1 in
+	// /api/health; older hubs ignore them.
+
+	// ControlRefsRequest (agent → hub) asks which files the hub references on this machine.
+	ControlRefsRequest ControlMsgType = "refs_request"
+	// ControlRefs (hub → agent) answers it, with the request's ID.
+	ControlRefs ControlMsgType = "refs"
+	// ControlFileHealth (agent → hub) carries a file pass's results.
+	ControlFileHealth ControlMsgType = "file_health"
+	// ControlMountAction (agent → hub) is an owner action from the app's Host health page.
+	ControlMountAction ControlMsgType = "mount_action"
+	// ControlActionResult (hub → agent) answers a mount action, with its ID.
+	ControlActionResult ControlMsgType = "action_result"
 )
 
 // ControlEnvelope is the JSON-line framed message sent over the control stream.
@@ -104,6 +118,67 @@ type ControlEnvelope struct {
 	Manifest *NodeManifest     `json:"manifest,omitempty"`
 	Config   *NodeConfigUpdate `json:"config,omitempty"`
 	Error    string            `json:"error,omitempty"`
+	// ID pairs a request (refs_request, mount_action) with its answer (refs, action_result).
+	ID     string       `json:"id,omitempty"`
+	Refs   []FileRef    `json:"refs,omitempty"`
+	Files  []FileHealth `json:"files,omitempty"`
+	Action *MountAction `json:"action,omitempty"`
+}
+
+// MaxFileRefs bounds the references a hub sends for one machine.
+const MaxFileRefs = 5000
+
+// FileRef is a file or folder a hub references on one of the machine's shares: a share link
+// ("share", ID = slug) or a tagged item ("tag", ID = tagged item ID).
+type FileRef struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	MountID string `json:"mount_id"`
+	// Path is the forward-slash path inside the share.
+	Path      string `json:"path"`
+	IsDir     bool   `json:"is_dir,omitempty"`
+	FastHash  string `json:"fast_hash,omitempty"`
+	SizeBytes int64  `json:"size_bytes,omitempty"`
+	// Label is how the hub names it: a share link's title, or a tag's slug.
+	Label string `json:"label,omitempty"`
+}
+
+// FileHealth is one reference's result in a file pass: "ok", "unavailable", "missing",
+// "replaced", "moved" or "changed".
+type FileHealth struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	MountID string `json:"mount_id"`
+	Status  string `json:"status"`
+	// NewPath is where a moved file is now, inside the same share.
+	NewPath string `json:"new_path,omitempty"`
+	// FastHash and SizeBytes are the file's current ones, sent with "ok" so the hub's record
+	// follows a change the owner accepted.
+	FastHash  string `json:"fast_hash,omitempty"`
+	SizeBytes int64  `json:"size_bytes,omitempty"`
+}
+
+// Mount actions an owner can take from the app's Host health page.
+const (
+	// MountRelink points a share at another path on the machine (already approved there).
+	MountRelink = "relink"
+	// MountRemove removes the share record (never anything on disk).
+	MountRemove = "remove"
+	// MountRepoint points a share link or tagged item at the new path of a moved file.
+	MountRepoint = "repoint"
+)
+
+// MountAction is one owner action sent over the machine's own tunnel. Hubs apply it only to that
+// machine's own shares and references.
+type MountAction struct {
+	Action  string `json:"action"`
+	MountID string `json:"mount_id"`
+	// LocalPath is relink's new path on the machine.
+	LocalPath string `json:"local_path,omitempty"`
+	// RefKind, RefID and NewPath name repoint's reference and its new path inside the share.
+	RefKind string `json:"ref_kind,omitempty"`
+	RefID   string `json:"ref_id,omitempty"`
+	NewPath string `json:"new_path,omitempty"`
 }
 
 // EnrollRequest is sent by `ourchive-agent enroll` to bind an Ed25519 keypair to a node.

@@ -61,12 +61,14 @@ func runServiceMode() int {
 	}
 
 	agentcore.EnableUsageFile(filepath.Join(agentcore.ConfigDir(), "usage.json"))
+	agentcore.EnableHostHealthFiles(agentcore.HostHealthPaths())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if ps, err := prefs.Open(prefs.DefaultPath(), log.Printf); err == nil {
 		go ps.Watch(ctx, 5*time.Second, func(prefs.Preferences) {})
 		agentcore.SetDeviceUploadCap(func() int { return ps.Get().UploadCap() })
+		agentcore.SetMissingGrace(func() time.Duration { return ps.Get().Grace() })
 	}
 
 	runner := agentcore.New(agentcore.Options{MaxRetries: 5})

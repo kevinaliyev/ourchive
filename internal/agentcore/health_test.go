@@ -25,7 +25,7 @@ func TestWithHealthMarksAndReports(t *testing.T) {
 		{ID: "m-gone", LocalPath: filepath.Join(dir, "gone"), Kind: "folder", Enabled: true},
 		{ID: "m-off", LocalPath: shared, Kind: "folder", Enabled: false},
 	}
-	out := withHealth(mounts, false)
+	out := withHealth("https://marks.example", mounts, false)
 	if out[0].Health != "ok" {
 		t.Fatalf("healthy folder: %+v", out[0])
 	}
@@ -41,7 +41,7 @@ func TestWithHealthMarksAndReports(t *testing.T) {
 	}
 
 	// A read-only machine reports health but never writes a marker.
-	ro := withHealth([]protocol.FolderMount{{ID: "m-ro", LocalPath: readOnly, Kind: "folder", Enabled: true}}, true)
+	ro := withHealth("https://marks.example", []protocol.FolderMount{{ID: "m-ro", LocalPath: readOnly, Kind: "folder", Enabled: true}}, true)
 	if ro[0].Health != "ok" {
 		t.Fatalf("read-only folder: %+v", ro[0])
 	}
@@ -50,7 +50,7 @@ func TestWithHealthMarksAndReports(t *testing.T) {
 	}
 
 	// Another share pointed at the marked folder is reported as replaced, not silently adopted.
-	other := withHealth([]protocol.FolderMount{{ID: "m-other", LocalPath: shared, Kind: "folder", Enabled: true}}, false)
+	other := withHealth("https://marks.example", []protocol.FolderMount{{ID: "m-other", LocalPath: shared, Kind: "folder", Enabled: true}}, false)
 	if other[0].Health != "replaced" {
 		t.Fatalf("folder marked for another share: %+v", other[0])
 	}

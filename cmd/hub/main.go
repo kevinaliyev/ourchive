@@ -43,8 +43,11 @@ type healthResponse struct {
 	ShareHost string `json:"share_host"`
 	// AgentHandshake is the newest tunnel handshake this hub accepts. 2: the signature goes in
 	// headers and names the hub.
-	AgentHandshake int    `json:"agent_handshake"`
-	Time           string `json:"time"`
+	AgentHandshake int `json:"agent_handshake"`
+	// AgentControl is the host-health control-stream level (tunnel.AgentControl): 1 answers
+	// refs_request, stores file_health and applies mount_action.
+	AgentControl int    `json:"agent_control"`
+	Time         string `json:"time"`
 }
 
 // hubApp holds the shared control-plane dependencies used across route modules.

@@ -13,6 +13,7 @@ import (
 	"github.com/ourchive/ourchive/internal/clientdist"
 	"github.com/ourchive/ourchive/internal/settings"
 	"github.com/ourchive/ourchive/internal/storage"
+	"github.com/ourchive/ourchive/internal/tunnel"
 	"github.com/ourchive/ourchive/internal/version"
 )
 
@@ -70,6 +71,7 @@ func (h *hubApp) registerSystemRoutes(appMux *http.ServeMux) {
 			HubPubkey:      hubPub,
 			Version:        version.Version,
 			AgentHandshake: 2,
+			AgentControl:   tunnel.AgentControl,
 			APIVersion:     clientAPIVersion,
 			HubName:        h.hubName,
 			ShareHost:      shareHost,

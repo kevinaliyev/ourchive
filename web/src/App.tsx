@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Folder, KeyRound, Link2, Monitor, Shield } from "lucide-react";
+import { Activity, ArrowLeftRight, Folder, KeyRound, Link2, Monitor, Shield } from "lucide-react";
 import { Announcement, api, AuthStatus, formatMbps, HealthPayload, NodeView, PublicNetworkConfig, ShareLink, User } from "./api";
 import { AdminDevConsole } from "./components/AdminDevConsole";
 import { AuthView } from "./components/AuthView";
@@ -8,13 +8,14 @@ import { HubSwitcher, useClientStickyMessages } from "./components/ClientChrome"
 import { ContributionView } from "./components/ContributionView";
 import { ConverterView } from "./components/ConverterView";
 import { ExplorerView } from "./components/ExplorerView";
+import { HostHealthView } from "./components/HostHealthView";
 import { SharesView } from "./components/SharesView";
 import { StickyBannerStack, StickyMessage } from "./components/StickyBannerStack";
 import { UserSettingsFlyout } from "./components/UserSettingsFlyout";
 import { UsersGroupsView } from "./components/UsersGroupsView";
-import { capturePendingClientAuth, hubHost, isClient } from "./platform";
+import { capturePendingClientAuth, hubHost, isClient, useClientState } from "./platform";
 
-type Tab = "explorer" | "converter" | "shares" | "contribution" | "admin";
+type Tab = "explorer" | "converter" | "shares" | "contribution" | "health" | "admin";
 
 export function App() {
   const [tab, setTab] = useState<Tab>("explorer");
@@ -43,6 +44,9 @@ export function App() {
   const [clientAuth, setClientAuth] = useState(capturePendingClientAuth);
   const goToContribution = useCallback(() => setTab("contribution"), []);
   const clientMessages = useClientStickyMessages(goToContribution);
+  // Host health is this computer's own page (design §11): only in the app, and only where it shares.
+  const clientState = useClientState();
+  const showHostHealth = isClient && Boolean(clientState?.platform.contributor);
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem("ourchive-dismissed-announcements");
@@ -308,6 +312,12 @@ export function App() {
               <Monitor size={15} strokeWidth={1.5} />
               <span>Contribution</span>
             </button>
+            {showHostHealth && (
+              <button className="nav-tab" aria-current={tab === "health" ? "page" : undefined} onClick={() => setTab("health")}>
+                <Activity size={15} strokeWidth={1.5} />
+                <span>Host health</span>
+              </button>
+            )}
             {canOpenPeople && (
               <button className="nav-tab" aria-current={tab === "admin" ? "page" : undefined} onClick={() => setTab("admin")}>
                 {isAdmin ? <Shield size={15} strokeWidth={1.5} /> : <KeyRound size={15} strokeWidth={1.5} />}
@@ -374,6 +384,7 @@ export function App() {
               {tab === "converter" && "Converter"}
               {tab === "shares" && "Share links"}
               {tab === "contribution" && "Contribution settings"}
+              {tab === "health" && "Host health"}
               {tab === "admin" && (isAdmin ? "Admin" : "Invites")}
             </h1>
             <p className="page-sub">
@@ -381,6 +392,7 @@ export function App() {
               {tab === "converter" && "Convert media using your GPU host, browser hardware, or offline WASM."}
               {tab === "shares" && "Public clip embeds routed via your isolated share subdomain."}
               {tab === "contribution" && "Configure shared folders, upload limits, and GPU participation from the browser."}
+              {tab === "health" && "This computer's shared folders and the files hubs point to, on every hub. Kept on this computer; nothing is removed without your click."}
               {tab === "admin" &&
                 (isAdmin
                   ? "Manage members, invite lineage, groups, audit logs, and Hub transfer & storage policies."
@@ -390,6 +402,7 @@ export function App() {
         </div>
 
         {tab === "contribution" && <ContributionView nodes={nodes} onRefresh={refreshNodes} />}
+        {tab === "health" && showHostHealth && <HostHealthView />}
         {tab === "admin" && auth?.user && (
           <UsersGroupsView
             currentUser={auth.user}

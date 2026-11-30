@@ -8,6 +8,8 @@
 //	subscribe             -> {"ok": true}, then "status" events with []agentstatus.HubStatus
 //	add-hub {config_path} -> {"ok": true}      (a config the window just enrolled)
 //	shutdown              -> {"ok": true}      (only the app's own service offers it)
+//	host-health           -> hosthealth.Report (the app's Host health page)
+//	host-health-action hosthealth.ActionRequest -> {"ok": true, "message": "…"}
 //
 // The app's background service (`ourchive --service`) serves it, or `ourchive-agent run` when
 // that holds the agent lock; the app window and `ourchive-agent status` are its clients.
@@ -20,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
+	"github.com/ourchive/ourchive/internal/hosthealth"
 	"github.com/ourchive/ourchive/internal/ipc"
 )
 
@@ -30,6 +33,13 @@ type Engine interface {
 	Retry(hubURL string) bool
 	RetryAll()
 	AddHub(configPath string) error
+}
+
+// HealthEngine is the host-health part of agentcore.Runner (design §11). An Engine that has it
+// also serves host-health and host-health-action.
+type HealthEngine interface {
+	HostHealth() hosthealth.Report
+	HostHealthAction(ctx context.Context, req hosthealth.ActionRequest) (string, error)
 }
 
 // Options are the extras a service offers.
@@ -73,6 +83,24 @@ func Register(s *ipc.Server, e Engine, opts ...Options) {
 	s.Handle("status", func(context.Context, *ipc.Conn, json.RawMessage) (any, error) {
 		return e.Status(), nil
 	})
+	if he, ok := e.(HealthEngine); ok {
+		s.Handle("host-health", func(context.Context, *ipc.Conn, json.RawMessage) (any, error) {
+			return he.HostHealth(), nil
+		})
+		// Each call is one click on the Host health page; the engine checks what's allowed (removal
+		// only after the grace period) and never touches files on disk.
+		s.Handle("host-health-action", func(ctx context.Context, _ *ipc.Conn, params json.RawMessage) (any, error) {
+			var req hosthealth.ActionRequest
+			if err := json.Unmarshal(params, &req); err != nil || req.HubURL == "" || req.Action == "" {
+				return nil, &ipc.Error{Code: ipc.CodeBadRequest, Message: "params must be {\"hub_url\": \"…\", \"action\": \"…\", …}"}
+			}
+			msg, err := he.HostHealthAction(ctx, req)
+			if err != nil {
+				return nil, &ipc.Error{Code: ipc.CodeFailed, Message: err.Error()}
+			}
+			return map[string]any{"ok": true, "message": msg}, nil
+		})
+	}
 	s.Handle("retry", func(_ context.Context, _ *ipc.Conn, params json.RawMessage) (any, error) {
 		var req struct {
 			HubURL string `json:"hub_url"`

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,6 +27,28 @@ func (h *hubApp) registerNodeRoutes(appMux *http.ServeMux) {
 	publicHubURL := h.publicHubURL
 	agentDownloadURL := h.agentDownloadURL
 	agentManifestURL := h.agentManifestURL
+
+	// Owner actions from a machine's Host health page arrive over its tunnel; record them like
+	// the same changes made here.
+	if broker != nil {
+		broker.OnMountAction = func(ctx context.Context, nodeID string, a protocol.MountAction) {
+			var ownerID, ownerLabel string
+			_ = store.DB.QueryRowContext(ctx, `SELECT n.owner_id, COALESCE(NULLIF(u.display_name, ''), u.email, '') FROM nodes n JOIN users u ON u.id = n.owner_id WHERE n.id = ?`, nodeID).Scan(&ownerID, &ownerLabel)
+			meta := map[string]any{"node_id": nodeID, "from": "host_health"}
+			if a.Action == protocol.MountRepoint {
+				meta["ref_kind"], meta["ref_id"] = a.RefKind, a.RefID
+			}
+			auditSvc.Log(ctx, audit.Entry{
+				Category:   audit.CategoryCore,
+				Action:     "mount." + a.Action,
+				ActorID:    ownerID,
+				ActorLabel: ownerLabel,
+				TargetType: "mount",
+				TargetID:   a.MountID,
+				Metadata:   meta,
+			})
+		}
+	}
 
 	// --- Per-Mount Group ACLs ---
 	appMux.HandleFunc("GET /api/acls", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {

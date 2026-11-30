@@ -47,6 +47,16 @@ func (p Preferences) UploadCap() int {
 	return n
 }
 
+// Grace returns MissingGrace as a duration: how long a share must be missing or unavailable
+// before removing it is even proposed. The default (7 days) when unset or invalid.
+func (p Preferences) Grace() time.Duration {
+	if d, err := ParseGrace(p.MissingGrace); err == nil && d > 0 {
+		return d
+	}
+	d, _ := ParseGrace(Defaults.MissingGrace)
+	return d
+}
+
 // Defaults are used for anything missing or invalid in the file.
 var Defaults = Preferences{JoinIdentity: "ask", IdentityLocation: "device", KeepUnlocked: "ask", MissingGrace: "7d", UploadCapMbps: "0"}
 

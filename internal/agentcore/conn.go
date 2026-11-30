@@ -45,7 +45,8 @@ func connectAndServe(
 	var header http.Header
 	var wsURL string
 	var err error
-	if hubID := handshakeHubID(ctx, cfg.HubURL); hubID != "" {
+	hubID, control := hubFeatures(ctx, cfg.HubURL)
+	if hubID != "" {
 		wsURL, header, err = buildTunnelRequest(cfg.HubURL, hubID, cfg.NodeID, privKey)
 	} else {
 		wsURL, err = buildTunnelURL(cfg.HubURL, cfg.NodeID, privKey)
@@ -124,6 +125,23 @@ func connectAndServe(
 	var sendMu sync.Mutex
 	enc := json.NewEncoder(ctrlStream)
 	tracker := &usageTracker{hub: cfg.HubURL}
+
+	// Host health's side of the connection: references, owner actions and the file pass.
+	link := newHubLink(cfg.HubURL, control, func(env protocol.ControlEnvelope) error {
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		return enc.Encode(env)
+	})
+	link.snapshot = func() (string, []protocol.FolderMount, bool) {
+		cfgMu.RLock()
+		defer cfgMu.RUnlock()
+		return cfgPath, append([]protocol.FolderMount(nil), cfg.Mounts...), cfg.ReadOnly
+	}
+	links.Store(cfg.HubURL, link)
+	defer func() {
+		links.CompareAndDelete(cfg.HubURL, link)
+		link.close()
+	}()
 	sendManifest := func(msgType protocol.ControlMsgType) error {
 		upBps, downBps := meter.Sample()
 		// Re-check every heartbeat: an approval made in the app or the CLI, or a drive coming
@@ -159,6 +177,7 @@ func connectAndServe(
 	if onConnected != nil {
 		onConnected()
 	}
+	go link.runFilePasses(connCtx)
 
 	// Periodic heartbeat goroutine.
 	hbDone := make(chan error, 1)
@@ -171,10 +190,11 @@ func connectAndServe(
 				hbDone <- nil
 				return
 			case <-ticker.C:
-				if err := sendManifest(protocol.ControlHeartbeat); err != nil {
-					hbDone <- err
-					return
-				}
+			case <-link.poke:
+			}
+			if err := sendManifest(protocol.ControlHeartbeat); err != nil {
+				hbDone <- err
+				return
 			}
 		}
 	}()
@@ -185,6 +205,10 @@ func connectAndServe(
 	for scanner.Scan() {
 		var env protocol.ControlEnvelope
 		if err := json.Unmarshal(scanner.Bytes(), &env); err != nil {
+			continue
+		}
+		if env.Type == protocol.ControlRefs || env.Type == protocol.ControlActionResult {
+			link.deliver(env)
 			continue
 		}
 		if env.Type == protocol.ControlConfigPush && env.Config != nil {
@@ -224,7 +248,7 @@ func buildManifest(cfg *AgentConfig, compute protocol.ComputeCapabilities, upBps
 		OS:          runtime.GOOS,
 		Arch:        runtime.GOARCH,
 		Status:      status,
-		Mounts:      withHealth(cfg.Mounts, cfg.ReadOnly),
+		Mounts:      withHealth(cfg.HubURL, cfg.Mounts, cfg.ReadOnly),
 		Compute:     comp,
 		Traffic: protocol.TrafficStats{
 			UploadBps:     upBps,
@@ -373,19 +397,27 @@ func buildTunnelRequest(hubURL, hubID, nodeID string, priv ed25519.PrivateKey) (
 // handshakeHubID returns the hub's ID when it accepts handshake 2, and "" for older hubs or when
 // /api/health doesn't answer (the dial then reports the real problem).
 func handshakeHubID(ctx context.Context, hubURL string) string {
+	id, _ := hubFeatures(ctx, hubURL)
+	return id
+}
+
+// hubFeatures reads /api/health once per connection: the hub's ID when it accepts handshake 2,
+// and its host-health control level (agent_control; 0 for older hubs).
+func hubFeatures(ctx context.Context, hubURL string) (hubID string, control int) {
 	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var health struct {
 		HubID          string `json:"hub_id"`
 		AgentHandshake int    `json:"agent_handshake"`
+		AgentControl   int    `json:"agent_control"`
 	}
 	if err := hubJSON(hctx, http.DefaultClient, http.MethodGet, strings.TrimRight(hubURL, "/")+"/api/health", nil, &health, http.StatusOK); err != nil {
-		return ""
+		return "", 0
 	}
-	if health.AgentHandshake < 2 {
-		return ""
+	if health.AgentHandshake >= 2 {
+		hubID = health.HubID
 	}
-	return health.HubID
+	return hubID, health.AgentControl
 }
 
 // dialTimeout bounds one tunnel handshake. A variable so tests can shorten it.
