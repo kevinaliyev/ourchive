@@ -82,6 +82,25 @@ func (l *InstanceLock) Release() {
 	l.f = nil
 }
 
+// LockHolder names the process holding the agent lock and its pid, as it recorded them when it
+// took the lock (the owner passed to AcquireInstanceLock). Both are empty when nothing says.
+func LockHolder() (owner string, pid int) {
+	return parseHolder(readHolder(ownerPath(LockPath())))
+}
+
+// parseHolder splits "<owner> pid <n>".
+func parseHolder(line string) (string, int) {
+	i := strings.LastIndex(line, " pid ")
+	if i < 0 {
+		return line, 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(line[i+len(" pid "):]))
+	if err != nil || pid <= 0 {
+		return line, 0
+	}
+	return line[:i], pid
+}
+
 func readHolder(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {

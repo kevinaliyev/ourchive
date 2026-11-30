@@ -52,6 +52,7 @@ import { clearResumableDownload, listResumableDownloads, ResumableDownloadMeta }
 import { CreateShareModal, ShareTarget } from "./CreateShareModal";
 import { FilePreviewModal, PreviewTarget } from "./FilePreviewModal";
 import { ModalDialog } from "./ModalDialog";
+import { askConfirm, askText } from "./Dialogs";
 
 interface ExplorerViewProps {
   currentUser: User;
@@ -163,7 +164,14 @@ export function ExplorerView({
 
   async function handleBulkDelete() {
     if (!selectedNode || !selectedMount || selectedPaths.length === 0) return;
-    if (!window.confirm(`Delete ${selectedPaths.length} selected item(s) from ${selectedNode.display_name}?`)) return;
+    if (
+      !(await askConfirm(`Delete ${selectedPaths.length} selected item(s) from ${selectedNode.display_name}?`, {
+        title: "Delete items",
+        confirmLabel: "Delete",
+        danger: true,
+      }))
+    )
+      return;
     for (const p of selectedPaths) {
       try {
         await api.deleteEntry(selectedNode.id, selectedMount.id, p);
@@ -463,7 +471,10 @@ export function ExplorerView({
 
   async function handleRenameEntry(entry: FileEntry) {
     if (!selectedNode || !selectedMount) return;
-    const nextName = window.prompt("Rename or move (relative path inside folder):", entry.path);
+    const nextName = await askText("Rename or move (relative path inside folder):", entry.path, {
+      title: "Rename or move",
+      confirmLabel: "Rename",
+    });
     if (!nextName || !nextName.trim() || nextName.trim() === entry.path) return;
     try {
       await api.renameEntry(selectedNode.id, selectedMount.id, entry.path, nextName.trim());
@@ -517,7 +528,8 @@ export function ExplorerView({
 
   async function handleDeleteEntry(entry: FileEntry) {
     if (!selectedNode || !selectedMount) return;
-    if (!window.confirm(`Delete "${entry.name}" from ${selectedNode.display_name}?`)) return;
+    if (!(await askConfirm(`Delete "${entry.name}" from ${selectedNode.display_name}?`, { title: "Delete", confirmLabel: "Delete", danger: true })))
+      return;
     try {
       await api.deleteEntry(selectedNode.id, selectedMount.id, entry.path);
       setInspected(null);

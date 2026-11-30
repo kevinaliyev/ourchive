@@ -26,6 +26,7 @@ import { ModalDialog } from "./ModalDialog";
 import { createEnrollTokenFor, findReconnectable, ReconnectChoice } from "./ReconnectChoice";
 import { StickyMessage } from "./StickyBannerStack";
 import { useFitToViewport } from "./useFitToViewport";
+import { askConfirm } from "./Dialogs";
 
 function errorText(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
@@ -261,8 +262,15 @@ export function HubSwitcher() {
                 title={`Remove ${h.name}`}
                 aria-label={`Remove hub ${h.name}`}
                 disabled={busyId !== null}
-                onClick={() => {
-                  if (!window.confirm(`Remove ${h.name} from this app? You can add it again later.`)) return;
+                onClick={async () => {
+                  if (
+                    !(await askConfirm(`Remove ${h.name} from this app? You can add it again later.`, {
+                      title: "Remove hub",
+                      confirmLabel: "Remove",
+                      danger: true,
+                    }))
+                  )
+                    return;
                   void run(h.id, () => clientBridge.removeHub(h.id));
                 }}
               >
@@ -608,6 +616,55 @@ function describeAgent(h: AgentHubStatus): string {
   }
 }
 
+/**
+ * The way out when the app's own background service holds this computer's sharing but doesn't
+ * answer the window: try it again, or stop it and let this window share instead.
+ */
+function StuckServiceActions() {
+  const [busy, setBusy] = useState<"retry" | "stop" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function act(action: "retry" | "stop") {
+    if (
+      action === "stop" &&
+      !(await askConfirm(
+        "Stop Ourchive's background service?\n\nIt's sharing this computer's folders but isn't answering this window. " +
+          "Stopping it disconnects them for a moment, then this window shares them until you quit Ourchive. Nothing is deleted.",
+        { title: "Stop the background service", confirmLabel: "Stop it" },
+      ))
+    )
+      return;
+    setBusy(action);
+    setError(null);
+    try {
+      await clientBridge.serviceAction(action);
+    } catch (err) {
+      setError(errorText(err, action === "retry" ? "It still isn't answering" : "Couldn't stop it"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy !== null} onClick={() => void act("retry")}>
+          <RefreshCw size={13} />
+          <span>{busy === "retry" ? "Trying…" : "Try again"}</span>
+        </button>
+        <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => void act("stop")}>
+          {busy === "stop" ? "Stopping…" : "Stop it and share from this window"}
+        </button>
+      </div>
+      {error && (
+        <div className="alert-error" role="alert" style={{ marginTop: 8 }}>
+          {error}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Shown at the top of Contribution in the client: this machine's status for the active hub. */
 export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onEnrolled: () => void }) {
   const st = useClientState();
@@ -647,6 +704,7 @@ export function ThisComputerCard({ nodes, onEnrolled }: { nodes: NodeView[]; onE
         <p className="page-sub" style={{ marginBottom: 0 }}>
           {st.platform.contributor_note || "This device can't contribute storage."}
         </p>
+        {st.platform.service_stuck && <StuckServiceActions />}
       </section>
     );
   }
@@ -1000,7 +1058,8 @@ export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; o
         : `Remove ${what} "${d.name || "unnamed"}" from ${hub.name}?\n\nIt's signed out of ${hub.name}` +
           (d.kind === "server" ? " and stops sharing its folders there." : ".") +
           " Nothing on it is deleted, and you can pair or add it again later.";
-    if (!window.confirm(message)) return;
+    const title = d.pubkey === hostKey ? "Stop sharing from this computer?" : `Remove ${what}`;
+    if (!(await askConfirm(message, { title, confirmLabel: "Remove", danger: true }))) return;
     setBusy(d.pubkey);
     setError(null);
     try {
@@ -1034,7 +1093,7 @@ export function DevicesCard({ refreshKey, onChanged }: { refreshKey?: unknown; o
         (skipped ? `
 
 ${skipped} hub${skipped === 1 ? "" : "s"} couldn't be checked and won't change.` : "");
-      if (!window.confirm(message)) return;
+      if (!(await askConfirm(message, { title: "Remove from every hub", confirmLabel: "Remove", danger: true }))) return;
       const res = await clientBridge.removeDeviceEverywhere(
         d.name,
         d.kind,

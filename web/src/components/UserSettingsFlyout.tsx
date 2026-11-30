@@ -26,6 +26,7 @@ import {
 } from "../platform";
 import { ModalDialog } from "./ModalDialog";
 import { useFitToViewport } from "./useFitToViewport";
+import { askConfirm, askText } from "./Dialogs";
 
 interface UserSettingsFlyoutProps {
   user: User;
@@ -104,10 +105,11 @@ export function UserSettingsFlyout({
 
   async function handleUnlink() {
     if (
-      !window.confirm(
+      !(await askConfirm(
         "Unlink the Ourchive app from this account?\n\nYour app installs and servers stop signing in here, and machines connected with them disconnect. " +
           "Your password and passkeys keep working. To use the app again, link it from the app.",
-      )
+        { title: "Unlink the app", confirmLabel: "Unlink", danger: true },
+      ))
     )
       return;
     try {
@@ -135,7 +137,7 @@ export function UserSettingsFlyout({
   }
 
   async function handleRenamePasskey(cred: StoredPasskeyCredential) {
-    const next = window.prompt("Rename passkey:", cred.name);
+    const next = await askText("Name", cred.name, { title: "Rename passkey", confirmLabel: "Rename" });
     if (!next || !next.trim() || next.trim() === cred.name) return;
     try {
       await api.renamePasskey(cred.id, next.trim());
@@ -146,7 +148,7 @@ export function UserSettingsFlyout({
   }
 
   async function handleDeletePasskey(cred: StoredPasskeyCredential) {
-    if (!window.confirm(`Remove passkey "${cred.name}"?`)) return;
+    if (!(await askConfirm(`Remove passkey "${cred.name}"?`, { title: "Remove passkey", confirmLabel: "Remove", danger: true }))) return;
     try {
       await api.deletePasskey(cred.id);
       if (passkeys.length <= 1) forgetPasskeyUsed();
@@ -217,7 +219,7 @@ export function UserSettingsFlyout({
   }
 
   async function handleLogoutAll() {
-    if (!window.confirm("Sign out of all browsers and devices?")) return;
+    if (!(await askConfirm("Sign out of all browsers and devices?", { title: "Sign out everywhere", confirmLabel: "Sign out", danger: true }))) return;
     setOpen(false);
     await api.logoutAll();
     await onLogout();

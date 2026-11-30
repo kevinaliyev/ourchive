@@ -22,6 +22,7 @@ import { Announcement, AnnouncementKind, api, AuditEntry, formatDate, Group, Inv
 import { hubOrigin } from "../platform";
 import { ModalDialog } from "./ModalDialog";
 import { SettingsView } from "./SettingsView";
+import { askConfirm } from "./Dialogs";
 
 interface UsersGroupsViewProps {
   currentUser: User;
@@ -214,9 +215,10 @@ export function UsersGroupsView({ currentUser, netConfig, onSettingsSaved, onAnn
     const next = !u.disabled;
     if (
       next &&
-      !window.confirm(
+      !(await askConfirm(
         `Disable ${u.display_name}? They're signed out and can't sign in, their machines disconnect, and their public links and invites stop working. Nothing is deleted; you can enable them again.`,
-      )
+        { title: "Disable member", confirmLabel: "Disable", danger: true },
+      ))
     )
       return;
     setError(null);
@@ -230,11 +232,12 @@ export function UsersGroupsView({ currentUser, netConfig, onSettingsSaved, onAnn
 
   async function handleDeleteUser(u: User) {
     if (
-      !window.confirm(
+      !(await askConfirm(
         `Delete ${u.display_name} for good? This removes their account and, with it, their machines and shared folders on this hub, their share links, access rules, tags and group memberships. Files on their computers aren't touched.
 
 To stop them without losing anything, disable them instead.`,
-      )
+        { title: "Delete member", confirmLabel: "Delete", danger: true },
+      ))
     )
       return;
     setError(null);
@@ -278,7 +281,7 @@ To stop them without losing anything, disable them instead.`,
   }
 
   async function handleRevokeInvite(k: InviteKey) {
-    if (!window.confirm(`Revoke invite key ${k.code_prefix}…?`)) return;
+    if (!(await askConfirm(`Revoke invite key ${k.code_prefix}…?`, { title: "Revoke invite", confirmLabel: "Revoke", danger: true }))) return;
     setError(null);
     try {
       await api.revokeInvite(k.id);

@@ -88,6 +88,9 @@ type PlatformInfo struct {
 	Contributor bool   `json:"contributor"`
 	// ContributorNote explains why contributing is unavailable, when it is.
 	ContributorNote string `json:"contributor_note,omitempty"`
+	// ServiceStuck means the app's own background service holds this computer's sharing but
+	// doesn't answer; the UI offers to try again or to stop it (StuckService).
+	ServiceStuck bool `json:"service_stuck,omitempty"`
 	// Hostname is the name enrollment uses when the user leaves the machine name empty.
 	Hostname string `json:"hostname,omitempty"`
 }
@@ -469,7 +472,12 @@ func (c *Core) Snapshot() State {
 		st.Hubs = []HubView{}
 	}
 	if c.opts.Agent != nil {
-		st.Agent = c.opts.Agent.Status()
+		if s := c.opts.Agent.Status(); s != nil {
+			st.Agent = s
+		}
+	}
+	if problem := c.serviceProblem(); problem != "" {
+		st.Platform.Contributor, st.Platform.ContributorNote, st.Platform.ServiceStuck = false, problem, true
 	}
 	st.AgentSummary = agentstatus.Summarize(st.Agent)
 	st.Identity = c.identityView()

@@ -31,7 +31,9 @@ type contributor struct {
 	sessions hubsession.Sessions
 
 	// remote is set when the background service runs sharing (design §10): the usual case.
-	remote   *remoteAgent
+	remote *remoteAgent
+	// stuck is set when the app's own service holds sharing but doesn't answer the window.
+	stuck    *stuckService
 	runner   *agentcore.Runner
 	lock     *agentcore.InstanceLock
 	cancel   context.CancelFunc
@@ -116,6 +118,11 @@ func startInProcess(base *contributor) *contributor {
 	if err != nil {
 		note := "Contributing is unavailable: " + err.Error()
 		if errors.Is(err, agentcore.ErrAlreadyRunning) {
+			if owner, pid := agentcore.LockHolder(); owner == serviceLockOwner {
+				// The app's own service took the lock but its socket doesn't answer this window.
+				log.Printf("the background service (pid %d) holds this computer's sharing but doesn't answer this window", pid)
+				return stuckContributor(base, ipc.DefaultSocketPath())
+			}
 			note = "This computer is already contributing through the ourchive-agent service. " +
 				"Run `ourchive-agent service uninstall`, stop it, and restart the app to manage contributing here."
 		}
@@ -158,6 +165,10 @@ func (c *contributor) run(ctx context.Context) {
 // stop disconnects every hub and releases the agent lock.
 func (c *contributor) stop() {
 	c.stopOnce.Do(func() {
+		if c.stuck != nil {
+			c.stuck.stop()
+			return
+		}
 		if c.remote != nil {
 			// Quitting the app stops sharing too; a crash skips this and the service carries on.
 			c.remote.close(true)
@@ -173,6 +184,10 @@ func (c *contributor) stop() {
 
 // retryAll is used by the tray.
 func (c *contributor) retryAll() {
+	if c.stuck != nil {
+		c.stuck.RetryAll()
+		return
+	}
 	if c.remote != nil {
 		c.remote.RetryAll()
 		return

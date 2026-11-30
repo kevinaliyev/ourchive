@@ -10,6 +10,7 @@ import { AddServerDialog, DevicesCard, ThisComputerCard } from "./ClientChrome";
 import { GetApp } from "./GetApp";
 import { ModalDialog } from "./ModalDialog";
 import { createEnrollTokenFor, findReconnectable, ReconnectChoice } from "./ReconnectChoice";
+import { askConfirm, tell } from "./Dialogs";
 
 function vendorClass(name?: string): "hw-amd" | "hw-intel" | "hw-nvidia" | "hw-unknown" {
   const s = (name ?? "").toLowerCase();
@@ -33,6 +34,14 @@ function graceMs(raw?: string): number {
   if (!m) return MISSING_GRACE_MS;
   const unit = { d: 86_400_000, h: 3_600_000, m: 60_000 }[m[2] as "d" | "h" | "m"];
   return Number(m[1]) * unit;
+}
+
+/**
+ * A share the machine refused because its folder is gone (a drive unplugged, a folder renamed).
+ * The machine's own message is only "path not found on this machine"; host health says which.
+ */
+function healthRejected(m: FolderMount): boolean {
+  return Boolean(m.rejected) && !m.needs_approval && (m.health === "missing" || m.health === "unavailable");
 }
 
 /** Whether removing a share may be proposed: missing or unavailable for at least the grace. */
@@ -199,7 +208,14 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
     setError(null);
     setPickingNodeId(node.id);
     try {
-      const res = kind === "file" ? await api.pickFile(node.id) : await api.pickFolder(node.id);
+      // In the app, this computer's own picker opens over the window (and approves the pick);
+      // another machine's opens on that machine, through the hub.
+      const hubUrl = localHubUrl(node.id);
+      const res = hubUrl
+        ? await clientBridge.pickLocal(hubUrl, kind)
+        : kind === "file"
+          ? await api.pickFile(node.id)
+          : await api.pickFolder(node.id);
       if (!res.cancelled && res.path) {
         setMountDrafts((prev) => {
           const cur = prev[node.id] ?? { name: "", local_path: "", kind };
@@ -293,11 +309,12 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   async function handleRemoveMissing(nodeId: string, m: FolderMount) {
     const since = m.health_since ? new Date(m.health_since).toLocaleDateString() : "a while";
     if (
-      !window.confirm(
+      !(await askConfirm(
         `"${m.name}" has been ${m.health === "missing" ? "missing" : "unavailable"} since ${since}.\n\n` +
           "Remove this share from Ourchive? Nothing on the disk is deleted, but links and tags that point into it stop working. " +
           "You can share the folder again later.",
-      )
+        { title: "Remove share", confirmLabel: "Remove share", danger: true },
+      ))
     )
       return;
     await api.deleteMount(nodeId, m.id);
@@ -309,11 +326,12 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   // local path, since a hub chooses both the path and the friendly name.
   async function handleApproveFolder(hubUrl: string, m: FolderMount) {
     if (
-      !window.confirm(
+      !(await askConfirm(
         `Share this ${m.kind === "file" ? "file" : "folder"} from this computer?\n\n${m.local_path}\n\n` +
           `Members of this hub can then browse it as "${m.name}", subject to its access settings. ` +
           "Only approve folders you chose to share.",
-      )
+        { title: "Approve on this computer", confirmLabel: "Approve" },
+      ))
     )
       return;
     try {
@@ -321,7 +339,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
       // The machine picks the approval up on its next heartbeat (about 10 seconds).
       window.setTimeout(() => void onRefresh(), 11_000);
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : String(err));
+      await tell(err instanceof Error ? err.message : String(err), { title: "Couldn't approve it" });
     }
   }
 
@@ -331,7 +349,14 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
   }
 
   async function handleDeleteNode(node: NodeView) {
-    if (!window.confirm(`Remove machine "${node.display_name}"? Its headless agent will be disconnected.`)) return;
+    if (
+      !(await askConfirm(`Remove machine "${node.display_name}"? Its headless agent will be disconnected.`, {
+        title: "Remove machine",
+        confirmLabel: "Remove",
+        danger: true,
+      }))
+    )
+      return;
     await api.deleteNode(node.id);
     await onRefresh();
   }
@@ -588,10 +613,16 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                                   title={
                                     m.needs_approval
                                       ? "The machine shares a folder only once its owner approves it there: in the app on that computer, by picking it there, or with ourchive-agent approve."
-                                      : undefined
+                                      : healthRejected(m)
+                                        ? m.health_detail || m.reject_msg || undefined
+                                        : undefined
                                   }
                                 >
-                                  {m.needs_approval ? "Not approved on that machine" : m.reject_msg || "Path unavailable"}
+                                  {m.needs_approval
+                                    ? "Not approved on that machine"
+                                    : healthRejected(m)
+                                      ? mountHealthLabel[m.health!]
+                                      : m.reject_msg || "Path unavailable"}
                                 </span>
                               )}
                               {m.needs_approval && node.is_owner && localHubUrl(node.id) && (

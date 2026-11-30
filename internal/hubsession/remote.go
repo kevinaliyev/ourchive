@@ -57,6 +57,7 @@ func NewRemote(link Link) *Remote {
 	r.rp = &httputil.ReverseProxy{
 		Transport:     transport,
 		FlushInterval: -1,
+		ErrorLog:      proxyErrorLog,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			hubURL := pr.In.Context().Value(remoteHubKey{}).(string)
 			pr.SetURL(&url.URL{Scheme: "http", Host: serviceHost})

@@ -15,11 +15,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -123,10 +125,71 @@ func main() {
 	}
 
 	shell := &wailsShell{}
-	contributor := startContributor()
+	// Wails hands a second launch (an ourchive:// link, or starting the app again) to the running
+	// copy inside application.New, and that process exits there. So the app is built first, and
+	// only the copy that stays connects to (or starts) the background service and loads the
+	// state. Wails' callbacks that need those wait for ready.
+	var (
+		contributor *contributor
+		core        *clientcore.Core
+		ready       = make(chan struct{})
+	)
+	notifier := notifications.New()
+	app := application.New(application.Options{
+		Name:        "Ourchive",
+		Description: "Ourchive desktop client",
+		Services:    []application.Service{application.NewService(notifier)},
+		Assets: application.AssetOptions{
+			Handler:        application.AssetFileServerFS(assets),
+			Middleware:     afterReady(ready, func() application.Middleware { return core.Middleware }),
+			DisableLogging: true,
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
+		},
+		Windows: application.WindowsOptions{
+			DisableQuitOnLastWindowClosed: true,
+		},
+		Linux: application.LinuxOptions{
+			DisableQuitOnLastWindowClosed: true,
+			ProgramName:                   "ourchive",
+			ApplicationID:                 appID,
+		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: appID,
+			// Windows and Linux start a second process for ourchive:// links and plain relaunches;
+			// forward the link and surface the running window instead.
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				<-ready
+				handled := false
+				for _, arg := range data.Args {
+					if isDeepLink(arg) {
+						handleDeepLink(core, shell, arg)
+						handled = true
+					}
+				}
+				if !handled {
+					shell.ShowWindow()
+				}
+			},
+		},
+		OnShutdown: func() {
+			select {
+			case <-ready:
+				contributor.stop()
+				core.Close()
+			default:
+			}
+		},
+	})
+	shell.app = app
+	shell.notifier = notifier
+
+	// Only the first copy gets here.
+	contributor = startContributor()
 	defer contributor.stop()
 
-	core, err := clientcore.New(clientcore.Options{
+	core, err = clientcore.New(clientcore.Options{
 		StatePath:       appStatePath(),
 		Sessions:        contributor.sessions,
 		Version:         version,
@@ -147,52 +210,7 @@ func main() {
 	// The device-wide upload cap (hosts.upload_cap_mbps) is split across the hubs this computer
 	// is serving; it's read on each transfer, so a change applies to the next one.
 	agentcore.SetDeviceUploadCap(func() int { return core.Preferences().UploadCap() })
-
-	notifier := notifications.New()
-	app := application.New(application.Options{
-		Name:        "Ourchive",
-		Description: "Ourchive desktop client",
-		Services:    []application.Service{application.NewService(notifier)},
-		Assets: application.AssetOptions{
-			Handler:        application.AssetFileServerFS(assets),
-			Middleware:     core.Middleware,
-			DisableLogging: true,
-		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: false,
-		},
-		Windows: application.WindowsOptions{
-			DisableQuitOnLastWindowClosed: true,
-		},
-		Linux: application.LinuxOptions{
-			DisableQuitOnLastWindowClosed: true,
-			ProgramName:                   "ourchive",
-			ApplicationID:                 appID,
-		},
-		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: appID,
-			// Windows and Linux start a second process for ourchive:// links and plain relaunches;
-			// forward the link and surface the running window instead.
-			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
-				handled := false
-				for _, arg := range data.Args {
-					if isDeepLink(arg) {
-						handleDeepLink(core, shell, arg)
-						handled = true
-					}
-				}
-				if !handled {
-					shell.ShowWindow()
-				}
-			},
-		},
-		OnShutdown: func() {
-			contributor.stop()
-			core.Close()
-		},
-	})
-	shell.app = app
-	shell.notifier = notifier
+	close(ready)
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:  "main",
@@ -252,6 +270,25 @@ func main() {
 // sessions.json (clientcore.SessionsPath), which the background service keeps when it runs.
 func appStatePath() string {
 	return filepath.Join(agentcore.ConfigDir(), "client", "state.json")
+}
+
+// afterReady is the asset middleware mw returns once ready is closed. Wails builds its asset
+// server inside application.New, before the core exists; requests only come once the window
+// loads, after that.
+func afterReady(ready <-chan struct{}, mw func() application.Middleware) application.Middleware {
+	return func(next http.Handler) http.Handler {
+		var (
+			once sync.Once
+			h    http.Handler
+		)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			once.Do(func() {
+				<-ready
+				h = mw()(next)
+			})
+			h.ServeHTTP(w, r)
+		})
+	}
 }
 
 func isDeepLink(s string) bool {

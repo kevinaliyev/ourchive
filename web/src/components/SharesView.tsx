@@ -29,6 +29,7 @@ import {
 } from "../api";
 import { uploadFileSmart } from "../p2p";
 import { CreateShareModal, ShareTarget } from "./CreateShareModal";
+import { askConfirm } from "./Dialogs";
 
 interface SharesViewProps {
   currentUser: User;
@@ -104,7 +105,13 @@ export function SharesView({
   }
 
   async function handleRevoke(link: ShareLink) {
-    if (!window.confirm(`Revoke share link "${link.title}"? Anyone with this URL will lose access immediately.`)) {
+    if (
+      !(await askConfirm(`Revoke share link "${link.title}"? Anyone with this URL will lose access immediately.`, {
+        title: "Revoke link",
+        confirmLabel: "Revoke",
+        danger: true,
+      }))
+    ) {
       return;
     }
     await api.deleteShare(link.slug);

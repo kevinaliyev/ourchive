@@ -22,6 +22,7 @@ const longPollTimeout = 25 * time.Second
 
 func (c *Core) bridgeMux() http.Handler {
 	mux := http.NewServeMux()
+	c.localAgentRoutes(mux)
 	// GET /_client/state returns the state at once. With ?since=<version> it long-polls: it waits
 	// (up to 25s) for a newer version. Long-polling rather than server-sent events, because not
 	// every webview can stream a response (WebView2 under Wails buffers until the handler returns).

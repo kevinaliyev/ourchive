@@ -140,7 +140,15 @@ export interface ClientState {
   version: number;
   client_version: string;
   api_version: number;
-  platform: { os: string; mobile: boolean; contributor: boolean; contributor_note?: string; hostname?: string };
+  platform: {
+    os: string;
+    mobile: boolean;
+    contributor: boolean;
+    contributor_note?: string;
+    /** The app's own background service holds this computer's sharing but doesn't answer. */
+    service_stuck?: boolean;
+    hostname?: string;
+  };
   hubs: ClientHub[];
   active_hub_id?: string;
   agent: AgentHubStatus[];
@@ -281,6 +289,17 @@ export const clientBridge = {
   answerWebSignIn: (accept: boolean) => post<{ ok: boolean }>("/_client/web-sign-in", { accept }),
   /** Approve a folder a hub asked this computer to share (hubs can only ask). */
   approveFolder: (hubUrl: string, path: string) => post<{ ok: boolean }>("/_client/agent/approve-folder", { hub_url: hubUrl, path }),
+  /**
+   * The folder or file picker for this computer, shown over the app's window. The pick is approved
+   * for that hub; the answer has the same shape as the hub's pick-folder and pick-file.
+   */
+  pickLocal: (hubUrl: string, kind: "folder" | "file") =>
+    post<{ path?: string; name?: string; kind?: "folder" | "file"; cancelled?: boolean }>("/_client/agent/pick", {
+      hub_url: hubUrl,
+      kind,
+    }),
+  /** When the app's background service doesn't answer: try it again, or stop it and share from the window. */
+  serviceAction: (action: "retry" | "stop") => post<{ ok: boolean }>("/_client/agent/service", { action }),
   saveBlob: (blob: Blob, filename: string) =>
     bridge<{ saved: boolean; path: string }>(`/_client/save-blob?filename=${encodeURIComponent(filename)}`, {
       method: "POST",

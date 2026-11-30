@@ -46,6 +46,7 @@ func NewProxy(store *Store, opts ProxyOptions) *Proxy {
 	p.rp = &httputil.ReverseProxy{
 		Transport:     transport,
 		FlushInterval: -1, // stream SSE (/api/events) and large downloads immediately
+		ErrorLog:      proxyErrorLog,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			hubURL := pr.In.Context().Value(hubKey{}).(string)
 			target, _ := url.Parse(hubURL)
