@@ -61,8 +61,8 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
    - The prompt shows what the hub will receive.
    - After joining you are signed in without a password.
 3. **Restart while locked.** Choose "no" to keep-unlocked, then quit and relaunch.
-   - The "Your identity is locked" banner appears.
-   - Unlocking with the password and secret key signs you in on its own.
+   - You're still signed in to every hub through the session the background service saved, and "Your identity" shows the identity as locked. No "Your identity is locked" banner appears: it's only for a linked hub the app isn't signed in to.
+   - Sign out of a linked hub in the app to see it. Unlocking with the password and secret key then signs you in again on its own.
 4. **Keep unlocked.** Turn it on in "Your identity", then quit and relaunch. You should be unlocked and signed in at once.
 5. **Join link from outside.** Run `ourchive://join?hub=http://localhost:8080&invite=<code>` with Win+R. The join prompt opens filled in, and nothing happens until you confirm.
 6. **Link an existing web account.** Sign in with a hub password in the app, then press "Link" in the hub switcher. From then on the identity signs you in.
