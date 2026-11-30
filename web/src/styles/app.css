@@ -912,9 +912,18 @@ input[type="checkbox"][switch]:focus-visible {
 
 .modal-actions {
   display: flex;
+  flex-wrap: wrap; /* in a narrow window the buttons stack instead of sliding off the left edge */
   justify-content: flex-end;
   gap: var(--sp-2);
   margin-top: var(--sp-2);
+}
+
+/* Paths, fingerprints and keys are long single words: let them break rather than make a dialog
+   or a menu scroll sideways. */
+.modal-dialog :is(code, pre, .mono),
+.hub-switcher :is(code, .mono),
+.user-flyout :is(code, .mono) {
+  overflow-wrap: anywhere;
 }
 
 .code-block {
@@ -1056,6 +1065,10 @@ input[type="checkbox"][switch]:focus-visible {
   top: calc(100% + 8px);
   left: 0;
   width: 320px;
+  /* useFitToViewport keeps it inside the window; these hold until it has measured. */
+  max-width: calc(100vw - 16px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   padding: var(--sp-3);
   z-index: 60;
   display: flex;
@@ -2414,6 +2427,10 @@ input[type="checkbox"][switch]:focus-visible {
   top: calc(100% + 8px);
   right: 0;
   width: 310px;
+  /* useFitToViewport keeps it inside the window; these hold until it has measured. */
+  max-width: calc(100vw - 16px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   padding: var(--sp-4);
   z-index: 60;
   display: flex;

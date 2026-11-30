@@ -15,6 +15,7 @@ import {
 } from "../passkeys";
 import { formatVersion, hubOrigin, isClient, openExternal, sameVersion, useClientState } from "../platform";
 import { ModalDialog } from "./ModalDialog";
+import { useFitToViewport } from "./useFitToViewport";
 
 interface UserSettingsFlyoutProps {
   user: User;
@@ -58,6 +59,8 @@ export function UserSettingsFlyout({
   const [profileUsername, setProfileUsername] = useState(user.username ?? "");
   const [profileSaved, setProfileSaved] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useFitToViewport(menuRef, open, "right");
 
   const [linked, setLinked] = useState<AccountIdentity | null>(null);
   const loadPasskeys = useCallback(async () => {
@@ -224,7 +227,7 @@ export function UserSettingsFlyout({
       </button>
 
       {open && (
-        <div className="user-flyout card" role="dialog" aria-label="User settings">
+        <div className="user-flyout card" role="dialog" aria-label="User settings" ref={menuRef}>
           <div className="user-flyout-head">
             <div>
               <strong>{user.display_name}</strong>

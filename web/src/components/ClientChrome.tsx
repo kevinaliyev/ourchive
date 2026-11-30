@@ -25,6 +25,7 @@ import { IdentityLayer, openIdentityPanel } from "./IdentityChrome";
 import { ModalDialog } from "./ModalDialog";
 import { createEnrollTokenFor, findReconnectable, ReconnectChoice } from "./ReconnectChoice";
 import { StickyMessage } from "./StickyBannerStack";
+import { useFitToViewport } from "./useFitToViewport";
 
 function errorText(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
@@ -69,6 +70,8 @@ export function HubSwitcher() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useFitToViewport(menuRef, open && !!st, "left");
   const suggested = st?.suggested_hub;
   const suggestedKey = suggested ? `${suggested.url} ${suggested.received_at}` : "";
 
@@ -122,7 +125,7 @@ export function HubSwitcher() {
       </button>
 
       {open && (
-        <div className="hub-switcher card" role="dialog" aria-label="Hubs">
+        <div className="hub-switcher card" role="dialog" aria-label="Hubs" ref={menuRef}>
           {st.hubs.map((h) => (
             <div key={h.id} className="hub-row" aria-current={h.active ? "true" : undefined}>
               <button

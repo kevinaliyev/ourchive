@@ -93,6 +93,10 @@ Quit any running Ourchive from the tray first: a second copy only hands off to t
 8. **Top bar.** On every page, the ↑/↓ traffic sits in the top bar next to your account menu; its tooltip names the hub, its version and how many machines are connected. The page header has no "<hub> connected" tag. Below 960 px wide the traffic hides. With the hub stopped, the top bar shows "<hub> offline".
 9. **Versions.** The bottom of the account menu shows "Hub v…" on the website, and "App v… · Hub v…" in the app (local builds show their `-dev` version, for example "v0.3.0-dev"). Run an app built with `-ldflags "-X github.com/ourchive/ourchive/internal/version.Version=v0.0.1"` against a dev hub: the menu says "Versions differ", and a dismissible notice names both versions. (`-X main.version=…` has no effect.)
 10. **First-run screen layout.** With no hubs added, "Connect to your archive" fits the 420×680 window without a scrollbar, and "Add hub" spans the full width.
+11. **Menus stay inside the window.** In the compact window, open the hub switcher and the account menu, and expand everything in them (for example the identity details).
+    - Each menu opens where it always has and doesn't move.
+    - A menu that's too wide gets narrower; one that's too tall scrolls inside itself.
+    - The window never grows a scrollbar because a menu is open. A long path or key in a dialog wraps instead of widening it.
 
 ### Restoring from the recovery phrase
 
