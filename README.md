@@ -192,3 +192,9 @@ the app share one version number, set at build time with
 | `web/` | The website and app UI (React, TypeScript, Vite) |
 | `deploy/` | A Caddyfile and a systemd unit for running without Docker |
 | `docs/` | The guides linked at the top |
+
+## License
+
+Ourchive is free software under the [GNU Affero General Public License](LICENSE), version 3 or any
+later version. You can run it, change it and share it. If you run a modified hub for other people,
+you have to offer them the source code of your version.
