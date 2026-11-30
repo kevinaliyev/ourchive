@@ -26,11 +26,10 @@ var ErrRemoveThisDevice = errors.New("this is the device you're using; remove it
 // Devices lists this identity's device list on hubID: the hub's copy when it's newer than this
 // device's, so every device shows the same list.
 func (m *Manager) Devices(ctx context.Context, hubID string) ([]DeviceView, error) {
-	_, dev, err := m.keys(hubID)
+	_, self, err := m.keys(ctx, hubID)
 	if err != nil {
 		return nil, err
 	}
-	self := dev.Public().(ed25519.PublicKey)
 	r, err := m.currentRoster(ctx, hubID)
 	if err != nil {
 		return nil, err
@@ -58,11 +57,11 @@ func (m *Manager) CertifyHost(ctx context.Context, hubID string, pub ed25519.Pub
 	if !ok {
 		return identity.Signed{}, ErrNotMember
 	}
-	acct, dev, err := m.keys(hubID)
+	acct, dev, err := m.keys(ctx, hubID)
 	if err != nil {
 		return identity.Signed{}, err
 	}
-	if dev.Public().(ed25519.PublicKey).Equal(pub) {
+	if dev.Equal(pub) {
 		return identity.Signed{}, errors.New("refusing to certify this app's own device key as a host")
 	}
 	cert, err := identity.IssueCert(acct, hubID, pub, identity.KindServer, name, m.now())
@@ -104,11 +103,11 @@ func (m *Manager) RemoveDevice(ctx context.Context, hubID string, pubkey ed25519
 	if !ok {
 		return ErrNotMember
 	}
-	acct, dev, err := m.keys(hubID)
+	acct, dev, err := m.keys(ctx, hubID)
 	if err != nil {
 		return err
 	}
-	if dev.Public().(ed25519.PublicKey).Equal(pubkey) {
+	if dev.Equal(pubkey) {
 		return ErrRemoveThisDevice
 	}
 	prev, err := m.currentRoster(ctx, hubID)

@@ -177,3 +177,11 @@ func (r *Remote) Proxy(w http.ResponseWriter, req *http.Request, hubURL string) 
 }
 
 func (r *Remote) SetHooks(h Hooks) { r.hooks.Store(&h) }
+
+// Notify reports a change the service made by itself (a key sign-in, say) to the Changed hook,
+// after a Refresh.
+func (r *Remote) Notify() {
+	if h := r.hooks.Load().Changed; h != nil {
+		h()
+	}
+}

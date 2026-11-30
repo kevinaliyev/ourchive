@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/clientidentity"
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/hubaddr"
 	"github.com/ourchive/ourchive/internal/identity"
 	"github.com/ourchive/ourchive/internal/prefs"
@@ -49,7 +50,7 @@ func (c *Core) initIdentity() error {
 	if c.opts.IdentityDir == "" {
 		return nil
 	}
-	mgr, err := clientidentity.New(clientidentity.Options{Dir: c.opts.IdentityDir, HTTP: c.http, DeviceName: c.opts.DeviceName, KDF: c.opts.IdentityKDF})
+	mgr, err := clientidentity.New(clientidentity.Options{Dir: c.opts.IdentityDir, Device: c.device, HTTP: c.http, DeviceName: c.opts.DeviceName, KDF: c.opts.IdentityKDF})
 	if err != nil {
 		return err
 	}
@@ -123,8 +124,9 @@ func (c *Core) setIdentityNotice(msg string) {
 	c.changed()
 }
 
-// afterUnlock applies "keep unlocked: yes" and signs in to saved hubs the
-// identity is on but has no session for.
+// afterUnlock applies "keep unlocked: yes" and hands this device's certificate for every saved
+// hub the identity is on to the device keys, which then sign in to the ones without a session
+// (except hubs the user signed out of) and keep them signed in while the identity is locked.
 func (c *Core) afterUnlock() {
 	if c.preferences().KeepUnlocked == "yes" && clientidentity.SecureStoreAvailable() && !c.ident.Status().KeepUnlocked {
 		if err := c.ident.SetKeepUnlocked(true); err != nil {
@@ -134,12 +136,9 @@ func (c *Core) afterUnlock() {
 	for _, h := range c.hubs.List() {
 		_, member := c.ident.MembershipByURL(h.URL)
 		_ = c.hubs.SetIdentity(h.ID, member)
-		if c.sessions.SignedIn(h.URL) {
-			continue
-		}
 		if member {
-			c.identitySignInAsync(h)
-		} else {
+			c.certifyAsync(h)
+		} else if !c.sessions.SignedIn(h.URL) {
 			c.recognizeAsync(h)
 		}
 	}
@@ -166,33 +165,75 @@ func (c *Core) recognizeAsync(hub Hub) {
 		}
 		_ = c.hubs.SetIdentity(hub.ID, true)
 		c.changed()
-		if c.sessions.SignedIn(hub.URL) {
-			return
-		}
-		if err := c.identitySignIn(c.ctx, hub); err != nil {
-			log.Printf("identity sign-in to %s: %v", hub.URL, err)
+		if err := c.certifyHub(c.ctx, hub); err != nil {
+			log.Printf("identity: certifying this device on %s: %v", hub.URL, err)
 		}
 	}()
 }
 
-// identitySignInAsync opens a session for hub with this device's key.
-func (c *Core) identitySignInAsync(hub Hub) {
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
-		if err := c.identitySignIn(c.ctx, hub); err != nil {
-			log.Printf("identity sign-in to %s: %v", hub.URL, err)
-		}
-	}()
-}
-
-func (c *Core) identitySignIn(ctx context.Context, hub Hub) error {
-	sess, err := c.ident.SignIn(ctx, hub.URL)
+// certifyHub issues this device's certificate for hub (the identity must be unlocked and on it)
+// and hands it to the device keys, which sign in soon if the hub needs a session.
+func (c *Core) certifyHub(ctx context.Context, hub Hub) error {
+	if c.ident == nil || c.device == nil {
+		return errors.New("identities aren't available in this build")
+	}
+	cert, err := c.ident.DeviceCert(ctx, hub.URL)
 	if err != nil {
 		return err
 	}
-	if err := c.sessions.Set(ctx, hub.URL, sess.Token, sess.Expires); err != nil {
+	return c.device.Certify(ctx, cert)
+}
+
+// certifyAsync runs certifyHub in the background.
+func (c *Core) certifyAsync(hub Hub) {
+	if c.ident == nil || !c.ident.Unlocked() {
+		return
+	}
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		if err := c.certifyHub(c.ctx, hub); err != nil {
+			log.Printf("identity: certifying this device on %s: %v", hub.URL, err)
+			return
+		}
+		c.changed()
+	}()
+}
+
+// identitySignIn signs in to hub with this device's key now, because the user asked to (it also
+// undoes a sign-out). The device keys sign in, wherever they are held; the identity, when it is
+// unlocked, first renews the certificate (and follows a hub that moved), and pushes the device
+// list once if the hub doesn't list this device. A locked identity can still sign in to a hub
+// the device holds a certificate for.
+func (c *Core) identitySignIn(ctx context.Context, hub Hub) error {
+	if c.ident == nil || c.device == nil {
+		return errors.New("identities aren't available in this build")
+	}
+	if c.ident.Unlocked() {
+		if err := c.certifyHub(ctx, hub); err != nil && !errors.Is(err, clientidentity.ErrNotMember) {
+			return err
+		}
+	}
+	_, err := c.device.SignIn(ctx, hub.URL)
+	var he *clientidentity.HubError
+	if errors.As(err, &he) && he.Status == http.StatusForbidden && c.ident.Unlocked() {
+		if pushed, perr := c.ident.EnsureListed(ctx, hub.URL); perr != nil {
+			return perr
+		} else if pushed {
+			_, err = c.device.SignIn(ctx, hub.URL)
+		}
+	}
+	if errors.Is(err, devicekeys.ErrNoCert) {
+		if !c.ident.Unlocked() {
+			return clientidentity.ErrLocked
+		}
+		return clientidentity.ErrNotMember
+	}
+	if err != nil {
 		return err
+	}
+	if err := c.sessions.Refresh(ctx); err != nil {
+		log.Printf("reloading hub sessions: %v", err)
 	}
 	c.mu.Lock()
 	c.signInState = &SignInStatus{HubID: hub.ID, At: time.Now().UTC()}
@@ -528,6 +569,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 		c.joining = nil
 		c.signInState = &SignInStatus{HubID: hub.ID, At: time.Now().UTC()}
 		c.mu.Unlock()
+		c.certifyAsync(hub)
 		c.probeHubAsync(hub)
 		c.changed()
 		writeJSON(w, http.StatusCreated, hub)
@@ -554,6 +596,7 @@ func (c *Core) identityRoutes(mux *http.ServeMux) {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		c.certifyAsync(hub)
 		c.changed()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
@@ -727,6 +770,8 @@ func identityStatus(err error) int {
 		}
 		return http.StatusBadGateway
 	case errors.Is(err, clientidentity.ErrLocked), errors.Is(err, clientidentity.ErrNoIdentity):
+		return http.StatusConflict
+	case errors.Is(err, devicekeys.ErrNoCert), errors.Is(err, devicekeys.ErrNoDevice):
 		return http.StatusConflict
 	case errors.Is(err, clientidentity.ErrExists), errors.Is(err, clientidentity.ErrAlreadyMember):
 		return http.StatusConflict

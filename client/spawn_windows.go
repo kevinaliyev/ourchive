@@ -28,3 +28,15 @@ func startDetached(exe string, args ...string) error {
 	}
 	return nil
 }
+
+// startWindow starts the app's window from the service's tray. It isn't started through
+// procutil.Hide or startDetached: it's a GUI program with no console to hide, and asking Windows
+// to start it hidden would hide its first window.
+func startWindow(exe string) error {
+	cmd := exec.Command(exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}

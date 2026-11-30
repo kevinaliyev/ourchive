@@ -6,9 +6,9 @@
 package clientidentity
 
 import (
+	"context"
 	"crypto/ed25519"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/identity"
 )
 
@@ -34,13 +35,25 @@ var (
 	ErrLocked        = errors.New("unlock your identity first")
 	ErrAlreadyMember = errors.New("your identity is already on this hub")
 	ErrNotMember     = errors.New("your identity isn't on this hub")
-	ErrHubKeyChanged = errors.New("this hub's identity key has changed since you joined it; it may not be the same hub. Ask its admin before going on")
+	// ErrHubKeyChanged is the same error the device keys report, so either side's refusal
+	// matches errors.Is.
+	ErrHubKeyChanged = devicekeys.ErrHubChanged
 )
+
+// Device is this install's device keys as the identity needs them: the public key it certifies
+// on each hub, and creating the device secret. The device secret itself stays wherever the keys
+// are held (the background service, usually), never in the Manager.
+type Device interface {
+	Ensure(ctx context.Context) error
+	PublicKey(ctx context.Context, hubID string) (ed25519.PublicKey, error)
+}
 
 // Options configures New.
 type Options struct {
-	// Dir holds identity.ourchive, device.secret and unlock.key.
+	// Dir holds identity.ourchive and unlock.key (and, by default, the device keys).
 	Dir string
+	// Device holds this install's device keys. Nil keeps them in Dir, in this process.
+	Device Device
 	// HTTP is used for direct calls to hubs.
 	HTTP *http.Client
 	// DeviceName labels this device in certificates and device lists.
@@ -63,7 +76,18 @@ type Manager struct {
 	mu   sync.Mutex
 	id   *identity.Identity
 	fk   *identity.FileKey
-	dev  *identity.DeviceSecret
+
+	device Device
+	// ring is set when the Manager holds the device keys itself (Options.Device was nil).
+	ring *devicekeys.Keyring
+}
+
+// localDevice is a Keyring in this process.
+type localDevice struct{ r *devicekeys.Keyring }
+
+func (d localDevice) Ensure(context.Context) error { return d.r.Ensure() }
+func (d localDevice) PublicKey(_ context.Context, hubID string) (ed25519.PublicKey, error) {
+	return d.r.PublicKey(hubID)
 }
 
 // New opens the identity directory. It doesn't unlock anything; call
@@ -87,11 +111,18 @@ func New(opts Options) (*Manager, error) {
 	if len(opts.DeviceName) > identity.MaxNameLength {
 		opts.DeviceName = opts.DeviceName[:identity.MaxNameLength]
 	}
-	return &Manager{opts: opts, http: opts.HTTP, now: opts.Now}, nil
+	m := &Manager{opts: opts, http: opts.HTTP, now: opts.Now, device: opts.Device}
+	if m.device == nil {
+		ring, err := devicekeys.Open(devicekeys.Options{Dir: opts.Dir, HTTP: opts.HTTP, Now: opts.Now})
+		if err != nil {
+			return nil, err
+		}
+		m.ring, m.device = ring, localDevice{ring}
+	}
+	return m, nil
 }
 
 func (m *Manager) filePath() string   { return filepath.Join(m.opts.Dir, "identity.ourchive") }
-func (m *Manager) devicePath() string { return filepath.Join(m.opts.Dir, "device.secret") }
 func (m *Manager) unlockPath() string { return filepath.Join(m.opts.Dir, "unlock.key") }
 
 // Status is what the UI shows about the identity.
@@ -311,9 +342,6 @@ func (m *Manager) Unlock(password, secretKey string) error {
 	if err != nil {
 		return err
 	}
-	if err := m.loadDevice(); err != nil {
-		return err
-	}
 	m.setOpen(id, fk)
 	return nil
 }
@@ -344,9 +372,6 @@ func (m *Manager) AutoUnlock() (bool, error) {
 		if errors.Is(err, identity.ErrKeyMismatch) || errors.Is(err, identity.ErrUnlock) {
 			_ = os.Remove(m.unlockPath())
 		}
-		return false, err
-	}
-	if err := m.loadDevice(); err != nil {
 		return false, err
 	}
 	m.setOpen(id, fk)
@@ -442,69 +467,49 @@ func (m *Manager) update(fn func(id *identity.Identity) error) error {
 	return writeFileAtomic(m.filePath(), data)
 }
 
-// --- Device secret ---
+// --- Device keys ---
 
+// ensureDevice makes this install's device secret where the device keys are held, if there is
+// none yet.
 func (m *Manager) ensureDevice() error {
-	if err := m.loadDevice(); err == nil {
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	d, err := identity.NewDeviceSecret()
-	if err != nil {
-		return err
-	}
-	if err := writeProtected(m.devicePath(), d[:], true); err != nil {
-		return err
-	}
-	m.mu.Lock()
-	m.dev = &d
-	m.mu.Unlock()
-	return nil
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return m.device.Ensure(ctx)
 }
 
-func (m *Manager) loadDevice() error {
-	m.mu.Lock()
-	if m.dev != nil {
-		m.mu.Unlock()
-		return nil
-	}
-	m.mu.Unlock()
-	raw, err := readProtected(m.devicePath())
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return fmt.Errorf("read device secret: %w", err)
-	}
-	defer clear(raw)
-	if len(raw) != identity.SecretSize {
-		return errors.New("device secret is malformed")
-	}
-	var d identity.DeviceSecret
-	copy(d[:], raw)
-	m.mu.Lock()
-	m.dev = &d
-	m.mu.Unlock()
-	return nil
+// devicePub returns this device's key for a hub.
+func (m *Manager) devicePub(ctx context.Context, hubID string) (ed25519.PublicKey, error) {
+	return m.device.PublicKey(ctx, hubID)
 }
 
-// keys returns the account and device keys for a hub, from the open identity.
-func (m *Manager) keys(hubID string) (acct, dev ed25519.PrivateKey, err error) {
+// keys returns the account key for a hub, from the open identity, and this device's public key
+// there.
+func (m *Manager) keys(ctx context.Context, hubID string) (acct ed25519.PrivateKey, dev ed25519.PublicKey, err error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.id == nil {
+		m.mu.Unlock()
 		return nil, nil, ErrLocked
 	}
-	if m.dev == nil {
-		return nil, nil, errors.New("this device has no device secret")
-	}
 	acct, err = m.id.MasterSecret.AccountKey(hubID, 0)
+	m.mu.Unlock()
 	if err != nil {
 		return nil, nil, err
 	}
-	dev, err = m.dev.DeviceKey(hubID)
-	return acct, dev, err
+	dev, err = m.devicePub(ctx, hubID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return acct, dev, nil
+}
+
+// accountKey returns the account key for a hub, from the open identity.
+func (m *Manager) accountKey(hubID string) (ed25519.PrivateKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.id == nil {
+		return nil, ErrLocked
+	}
+	return m.id.MasterSecret.AccountKey(hubID, 0)
 }
 
 func (m *Manager) membership(hubID string) (identity.HubMembership, bool) {

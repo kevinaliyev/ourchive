@@ -33,6 +33,7 @@ import (
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
 	"github.com/ourchive/ourchive/internal/clientidentity"
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/identity"
 	"github.com/ourchive/ourchive/internal/prefs"
@@ -102,6 +103,10 @@ type Options struct {
 	// Sessions holds the hub sessions and proxies /api calls with them: the background service's
 	// (hubsession.Remote). Nil keeps them in this process, in SessionsPath(StatePath).
 	Sessions hubsession.Sessions
+	// Device holds this install's device keys and signs in with them: the background service's
+	// (devicekeys.Remote), given together with its Sessions. Nil keeps them in this process, in
+	// IdentityDir, with a keeper beside the local sessions.
+	Device devicekeys.Keys
 	// Version is the client's version string, shown in the UI.
 	Version string
 	Shell   Shell
@@ -155,6 +160,8 @@ type Core struct {
 	downloads   []*Download
 
 	ident          *clientidentity.Manager
+	device         devicekeys.Keys
+	keeper         *devicekeys.Keeper // set when this process keeps hubs signed in itself
 	prefs          *prefs.Store
 	joining        *pendingJoin
 	identityNotice string
@@ -189,6 +196,9 @@ type HubView struct {
 	Info     *HubInfo `json:"info,omitempty"`
 	// IdentityLinked reports whether this device's identity is on this hub.
 	IdentityLinked bool `json:"identity_linked"`
+	// KeySignIn reports whether this device can sign in to the hub with its key by itself,
+	// without unlocking the identity (it holds a certificate for it).
+	KeySignIn bool `json:"key_sign_in"`
 }
 
 // SignInStatus reports the outcome of the most recent browser sign-in.
@@ -246,6 +256,11 @@ func New(opts Options) (*Core, error) {
 		}
 		sessions = hubsession.NewLocal(store, hubsession.ProxyOptions{Transport: opts.Transport, ClientVersion: opts.Version})
 	}
+	if opts.IdentityDir != "" && opts.Device == nil {
+		if _, local := sessions.(*hubsession.Local); !local {
+			return nil, errors.New("clientcore: Device is required with sessions kept elsewhere")
+		}
+	}
 	httpClient := opts.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
@@ -263,11 +278,34 @@ func New(opts Options) (*Core, error) {
 		ctx:      ctx,
 		cancel:   cancel,
 	}
-	sessions.SetHooks(hubsession.Hooks{Changed: c.changed, Unreachable: c.hubUnreachable})
+	hooks := hubsession.Hooks{Changed: c.changed, Unreachable: c.hubUnreachable}
+	if opts.IdentityDir != "" {
+		c.device = opts.Device
+		if c.device == nil {
+			// No service holds the device keys: keep hubs signed in from this process.
+			ring, err := devicekeys.Open(devicekeys.Options{Dir: opts.IdentityDir, HTTP: httpClient})
+			if err != nil {
+				cancel()
+				return nil, err
+			}
+			c.keeper = devicekeys.NewKeeper(ring, sessions.(*hubsession.Local).Store())
+			c.keeper.Watch(c.changed)
+			hooks.Unauthorized = c.keeper.Unauthorized
+			c.device = c.keeper
+		}
+	}
+	sessions.SetHooks(hooks)
 	c.moveLegacySessions()
 	if err := c.initIdentity(); err != nil {
 		cancel()
 		return nil, err
+	}
+	if c.keeper != nil {
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			c.keeper.Run(ctx)
+		}()
 	}
 
 	if opts.Agent != nil {
@@ -453,6 +491,9 @@ func (c *Core) Snapshot() State {
 	}
 	for _, h := range c.hubs.List() {
 		v := HubView{Hub: h, Active: h.ID == active.ID, SignedIn: c.sessions.SignedIn(h.URL)}
+		if c.device != nil {
+			v.KeySignIn = c.device.Has(h.URL)
+		}
 		if c.ident != nil {
 			if c.ident.Unlocked() {
 				_, v.IdentityLinked = c.ident.MembershipByURL(h.URL)

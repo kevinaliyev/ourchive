@@ -17,3 +17,6 @@ func startDetached(exe string, args ...string) error {
 	}
 	return cmd.Process.Release()
 }
+
+// startWindow starts the app's window from the service's tray, in its own session.
+func startWindow(exe string) error { return startDetached(exe) }

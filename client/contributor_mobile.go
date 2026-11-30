@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/ourchive/ourchive/internal/clientcore"
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/hubsession"
 )
 
@@ -19,17 +20,22 @@ type contributor struct {
 	linkHost      clientcore.LinkHostFunc
 	approveFolder func(hubURL, path string) error
 	note          string
-	// sessions is always nil on phones: the window keeps its own hub sessions.
+	// sessions and device are always nil on phones: the window keeps its own hub sessions and
+	// device keys.
 	sessions hubsession.Sessions
+	device   devicekeys.Keys
+	// serviceTray is always false: there is no background service.
+	serviceTray bool
 }
 
 func startContributor() *contributor {
 	return &contributor{note: "Phones and tablets can browse and share, but cannot contribute storage."}
 }
 
-func (c *contributor) run(context.Context) {}
-func (c *contributor) stop()               {}
-func (c *contributor) retryAll()           {}
+func (c *contributor) run(context.Context)  {}
+func (c *contributor) stop()                {}
+func (c *contributor) retryAll()            {}
+func (c *contributor) onServiceQuit(func()) {}
 
 // runServiceMode: phones and tablets don't contribute storage, so there is no background service.
 func runServiceMode() int { return 1 }

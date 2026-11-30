@@ -40,4 +40,9 @@ func (l *Local) Proxy(w http.ResponseWriter, r *http.Request, hubURL string) {
 	l.proxy.Serve(w, r, hubURL)
 }
 
+func (l *Local) Refresh(context.Context) error { return nil }
+
 func (l *Local) SetHooks(h Hooks) { l.proxy.SetHooks(h) }
+
+// Store is the store these sessions are kept in, for the key sign-in that runs beside them.
+func (l *Local) Store() *Store { return l.store }

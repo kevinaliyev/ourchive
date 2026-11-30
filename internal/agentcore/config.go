@@ -5,22 +5,31 @@
 package agentcore
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/ourchive/ourchive/internal/securestore"
 	"github.com/ourchive/ourchive/pkg/protocol"
 )
 
 // AgentConfig is persisted locally per Hub under $HOME/.config/ourchive/hubs/<hub>.json.
 type AgentConfig struct {
-	HubURL            string                 `json:"hub_url"`
-	NodeID            string                 `json:"node_id"`
-	DisplayName       string                 `json:"display_name"`
-	PublicKey         string                 `json:"public_key"`
-	PrivateKey        string                 `json:"private_key"`
+	HubURL      string `json:"hub_url"`
+	NodeID      string `json:"node_id"`
+	DisplayName string `json:"display_name"`
+	PublicKey   string `json:"public_key"`
+	// PrivateKey is the node key, base64. In memory it is always the plain key. On disk it is
+	// empty where the OS has a secure store: SaveConfig seals it into PrivateKeySealed (audit L7).
+	PrivateKey string `json:"private_key,omitempty"`
+	// PrivateKeySealed is the node key sealed with the OS secure store (DPAPI for this Windows
+	// user), base64. LoadConfig opens it into PrivateKey.
+	PrivateKeySealed  string                 `json:"private_key_sealed,omitempty"`
 	AllowedBaseDirs   []string               `json:"allowed_base_dirs,omitempty"`
 	ReadOnly          bool                   `json:"read_only,omitempty"`
 	Paused            bool                   `json:"paused"`
@@ -87,21 +96,31 @@ func DiscoverHubConfigs() []string {
 	return paths
 }
 
-// SaveConfig writes cfg to path with owner-only permissions.
+// SaveConfig writes cfg to path with owner-only permissions. The node key is sealed with the OS
+// secure store where there is one, and written as is (owner-only) elsewhere.
 func SaveConfig(path string, cfg *AgentConfig) error {
 	if dir := filepath.Dir(path); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	out := *cfg
+	out.PrivateKeySealed = ""
+	if securestore.Available() && out.PrivateKey != "" {
+		sealed, err := securestore.Seal([]byte(out.PrivateKey))
+		if err != nil {
+			return fmt.Errorf("seal the agent key: %w", err)
+		}
+		out.PrivateKey, out.PrivateKeySealed = "", base64.StdEncoding.EncodeToString(sealed)
+	}
+	data, err := json.MarshalIndent(&out, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return securestore.WriteFileAtomic(path, data)
 }
 
-// LoadConfig reads one hub config file.
+// LoadConfig reads one hub config file, opening a sealed node key.
 func LoadConfig(path string) (*AgentConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -111,7 +130,45 @@ func LoadConfig(path string) (*AgentConfig, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}
+	if cfg.PrivateKeySealed != "" {
+		raw, err := base64.StdEncoding.DecodeString(cfg.PrivateKeySealed)
+		if err == nil {
+			var plain []byte
+			if plain, err = securestore.Open(raw); err == nil {
+				cfg.PrivateKey = string(plain)
+				clear(plain)
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: the agent key can't be opened (%v); connect this machine again", filepath.Base(path), err)
+		}
+		cfg.PrivateKeySealed = ""
+	}
 	return &cfg, nil
+}
+
+// SealKeyOnDisk rewrites a config whose node key is still in the clear with the key sealed,
+// where the OS has a secure store. Configs written before the store was used move over the first
+// time the engine loads them.
+func SealKeyOnDisk(path string, cfg *AgentConfig) {
+	if !securestore.Available() || cfg.PrivateKey == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var onDisk struct {
+		PrivateKey string `json:"private_key"`
+	}
+	if json.Unmarshal(data, &onDisk) != nil || onDisk.PrivateKey == "" {
+		return
+	}
+	if err := SaveConfig(path, cfg); err != nil {
+		log.Printf("sealing the agent key in %s: %v", filepath.Base(path), err)
+		return
+	}
+	log.Printf("sealed the agent key in %s with the OS secure store", filepath.Base(path))
 }
 
 // NormalizeHubURL trims whitespace and trailing slashes so the same hub always maps to one key.

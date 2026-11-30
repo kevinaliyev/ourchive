@@ -16,8 +16,11 @@ import (
 )
 
 type stored struct {
-	Token   string    `json:"token"`
+	Token   string    `json:"token,omitempty"`
 	Expires time.Time `json:"expires,omitempty"`
+	// SignedOut marks a hub the user signed out of in the hub's UI. It has no token, and key
+	// sign-in leaves it alone until the user signs in again (any Set clears it).
+	SignedOut bool `json:"signed_out,omitempty"`
 }
 
 type storeFile struct {
@@ -35,6 +38,9 @@ type Store struct {
 	st   storeFile
 	// seen is the file as last read or written, to notice another process's change.
 	seen fileStamp
+
+	watchMu  sync.Mutex
+	watchers []func()
 }
 
 type fileStamp struct {
@@ -136,27 +142,97 @@ func (s *Store) Set(hubURL, token string, expires time.Time) error {
 		return errors.New("token is required")
 	}
 	s.lock()
-	defer s.mu.Unlock()
 	if cur, ok := s.st.Sessions[k]; ok && cur.Token == token && cur.Expires.Equal(expires.UTC()) {
+		s.mu.Unlock()
 		return nil
 	}
 	s.st.Sessions[k] = stored{Token: token, Expires: expires.UTC()}
-	return s.saveLocked()
+	err = s.saveLocked()
+	s.mu.Unlock()
+	s.notify()
+	return err
 }
 
-// Clear forgets hubURL's session.
+// Clear forgets hubURL's session, and a signed-out mark with it (the hub was removed, or the
+// session is known to be gone).
 func (s *Store) Clear(hubURL string) error {
 	k, err := key(hubURL)
 	if err != nil {
 		return err
 	}
 	s.lock()
-	defer s.mu.Unlock()
 	if _, ok := s.st.Sessions[k]; !ok {
+		s.mu.Unlock()
 		return nil
 	}
 	delete(s.st.Sessions, k)
-	return s.saveLocked()
+	err = s.saveLocked()
+	s.mu.Unlock()
+	s.notify()
+	return err
+}
+
+// SignOut forgets hubURL's session and marks the hub signed out, so key sign-in doesn't sign
+// it back in behind the user's back. The next Set clears the mark.
+func (s *Store) SignOut(hubURL string) error {
+	k, err := key(hubURL)
+	if err != nil {
+		return err
+	}
+	s.lock()
+	if cur, ok := s.st.Sessions[k]; ok && cur.SignedOut {
+		s.mu.Unlock()
+		return nil
+	}
+	s.st.Sessions[k] = stored{SignedOut: true}
+	err = s.saveLocked()
+	s.mu.Unlock()
+	s.notify()
+	return err
+}
+
+// SignedOut reports whether the user signed out of hubURL and hasn't signed in since.
+func (s *Store) SignedOut(hubURL string) bool {
+	k, err := key(hubURL)
+	if err != nil {
+		return false
+	}
+	s.lock()
+	defer s.mu.Unlock()
+	return s.st.Sessions[k].SignedOut
+}
+
+// Expires returns when hubURL's unexpired session ends (zero: no expiry), and whether it has one.
+func (s *Store) Expires(hubURL string) (time.Time, bool) {
+	k, err := key(hubURL)
+	if err != nil {
+		return time.Time{}, false
+	}
+	s.lock()
+	defer s.mu.Unlock()
+	e, ok := s.st.Sessions[k]
+	if !ok || e.Token == "" || s.expired(e) {
+		return time.Time{}, false
+	}
+	return e.Expires, true
+}
+
+// Watch calls fn (on another goroutine's stack, never under the store's lock) after every
+// change this process makes: a session set, cleared or signed out. Changes another process
+// makes to the file aren't reported.
+func (s *Store) Watch(fn func()) {
+	s.watchMu.Lock()
+	s.watchers = append(s.watchers, fn)
+	s.watchMu.Unlock()
+}
+
+func (s *Store) notify() {
+	s.watchMu.Lock()
+	ws := append([]func(){}, s.watchers...)
+	s.watchMu.Unlock()
+	for _, fn := range ws {
+		fn()
+	}
 }
 
 // Import saves the entries whose hub has no unexpired session yet, and skips any that are
@@ -183,7 +259,11 @@ func (s *Store) Import(entries []Entry) (int, error) {
 	if n == 0 {
 		return 0, nil
 	}
-	return n, s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		return 0, err
+	}
+	go s.notify()
+	return n, nil
 }
 
 // List returns the hubs with an unexpired session and their expiry, without tokens.

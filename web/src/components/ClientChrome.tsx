@@ -239,7 +239,7 @@ export function HubSwitcher() {
                   <span>Link</span>
                 </button>
               )}
-              {h.identity_linked && (h.signed_in || st.identity?.state === "unlocked") && (
+              {h.identity_linked && (h.signed_in || h.key_sign_in || st.identity?.state === "unlocked") && (
                 <button
                   type="button"
                   className="hub-icon-btn"
@@ -486,6 +486,8 @@ export function BrowserSignInButton() {
   const failed = st?.sign_in && !st.sign_in.pending && st.sign_in.hub_id === hub.id ? st.sign_in.error : undefined;
   const ident = st?.identity;
   const identityFirst = !!(hub.identity_linked && ident);
+  // The device signs in with its key while the identity is locked once it holds a certificate.
+  const canKeySignIn = ident?.state === "unlocked" || !!hub.key_sign_in;
   const host = hub.url.replace(/^https?:\/\//, "");
 
   return (
@@ -496,7 +498,7 @@ export function BrowserSignInButton() {
           className="btn btn-primary"
           onClick={() => {
             setError(null);
-            if (ident.state !== "unlocked") {
+            if (!canKeySignIn) {
               openIdentityPanel("identity");
               return;
             }
@@ -504,7 +506,7 @@ export function BrowserSignInButton() {
           }}
         >
           <KeyRound size={14} strokeWidth={1.6} />
-          <span>{ident.state === "unlocked" ? "Sign in with your identity" : "Unlock your identity to sign in"}</span>
+          <span>{canKeySignIn ? "Sign in with your identity" : "Unlock your identity to sign in"}</span>
         </button>
       )}
       <button
@@ -1184,7 +1186,7 @@ export function useClientStickyMessages(onGoToContribution?: () => void): Sticky
         dismissible: true,
       });
     }
-    if (st.identity?.state === "locked" && st.hubs.some((h) => h.identity_linked && !h.signed_in)) {
+    if (st.identity?.state === "locked" && st.hubs.some((h) => h.identity_linked && !h.signed_in && !h.key_sign_in)) {
       out.push({
         id: "client-identity-locked",
         kind: "notice",

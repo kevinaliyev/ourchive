@@ -25,6 +25,7 @@ import (
 	"github.com/ourchive/ourchive/internal/auth"
 	"github.com/ourchive/ourchive/internal/clientcore"
 	"github.com/ourchive/ourchive/internal/clientidentity"
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/hubidentity"
 	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/identity"
@@ -82,9 +83,9 @@ func (l *serviceLink) DialProxy(ctx context.Context) (net.Conn, error) {
 	return ipc.DialUpgrade(ctx, l.socket, hubsession.MethodProxy)
 }
 
-// startAppService runs a background service's hub sessions and proxy (sessions.json in dir) and
-// returns the window's view of them.
-func startAppService(t *testing.T, dir string) hubsession.Sessions {
+// startAppService runs a background service's hub sessions, proxy and device keys (sessions.json
+// and identity/device.* in dir) and returns the window's view of them.
+func startAppService(t *testing.T, dir string) (hubsession.Sessions, *devicekeys.Remote) {
 	t.Helper()
 	sockDir, err := os.MkdirTemp("", "oc") // short: AF_UNIX paths are limited
 	if err != nil {
@@ -100,30 +101,44 @@ func startAppService(t *testing.T, dir string) hubsession.Sessions {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ring, err := devicekeys.Open(devicekeys.Options{Dir: filepath.Join(dir, "identity")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keeper := devicekeys.NewKeeper(ring, store)
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := ipc.NewServer("ourchive-service", "test")
-	hubsession.Register(ctx, srv, store, hubsession.ProxyOptions{ClientVersion: "test"})
+	proxy := hubsession.Register(ctx, srv, store, hubsession.ProxyOptions{ClientVersion: "test"})
+	proxy.SetHooks(hubsession.Hooks{Unauthorized: keeper.Unauthorized})
+	devicekeys.Register(srv, keeper)
 	done := make(chan struct{})
 	go func() { _ = srv.Serve(ctx, l); close(done) }()
+	go keeper.Run(ctx)
 	client, err := ipc.Dial(ctx, socket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close(); cancel(); <-done })
-	remote := hubsession.NewRemote(&serviceLink{client: client, socket: socket})
+	link := &serviceLink{client: client, socket: socket}
+	remote := hubsession.NewRemote(link)
 	if err := remote.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return remote
+	device := devicekeys.NewRemote(link)
+	if err := device.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return remote, device
 }
 
 func newAppDevice(t *testing.T, dir, name string) *appDevice {
 	t.Helper()
 	shell := &e2eShell{saveTo: filepath.Join(dir, "backup.ourchive")}
-	sessions := startAppService(t, dir)
+	sessions, device := startAppService(t, dir)
 	core, err := clientcore.New(clientcore.Options{
 		StatePath:       filepath.Join(dir, "state.json"),
 		Sessions:        sessions,
+		Device:          device,
 		Version:         "test",
 		Shell:           shell,
 		IdentityDir:     filepath.Join(dir, "identity"),
@@ -268,6 +283,31 @@ func TestClientIdentityEndToEnd(t *testing.T) {
 	}
 	a.must(http.MethodPost, "/_client/identity/unlock", map[string]any{"password": "correct horse battery"}, http.StatusOK)
 	waitFor(t, "key sign-in after unlock", func() bool { return a.signedInEmail() == "ada@example.com" })
+
+	// --- The service holds the device keys: a locked identity still signs in (phase 4). ---
+	a.must(http.MethodPost, "/_client/identity/lock", nil, http.StatusOK)
+	a.dropSession(hubID)
+	if st := a.state(); !st.Hubs[0].KeySignIn {
+		t.Fatalf("hub not marked for key sign-in: %+v", st.Hubs[0])
+	}
+	a.must(http.MethodPost, "/_client/hubs/"+hubID+"/identity-sign-in", nil, http.StatusOK)
+	if a.signedInEmail() != "ada@example.com" || !a.state().Hubs[0].SignedIn {
+		t.Fatal("key sign-in while locked")
+	}
+	// Signing out in the hub's UI sticks: unlocking doesn't sign back in.
+	a.must(http.MethodPost, "/api/auth/logout", nil, http.StatusOK)
+	if a.signedInEmail() != "" {
+		t.Fatal("still signed in after signing out")
+	}
+	a.must(http.MethodPost, "/_client/identity/unlock", map[string]any{"password": "correct horse battery"}, http.StatusOK)
+	time.Sleep(300 * time.Millisecond)
+	if a.signedInEmail() != "" {
+		t.Fatal("unlocking signed back in to a hub the user signed out of")
+	}
+	a.must(http.MethodPost, "/_client/hubs/"+hubID+"/identity-sign-in", nil, http.StatusOK)
+	if a.signedInEmail() != "ada@example.com" {
+		t.Fatal("signing in again after a sign-out")
+	}
 
 	// --- Back up the identity file, restore it on device B. ---
 	a.must(http.MethodPost, "/_client/identity/export", nil, http.StatusOK)

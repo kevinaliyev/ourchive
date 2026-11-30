@@ -11,23 +11,19 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/identity"
 )
 
 // SessionCookieName must match auth.SessionCookieName on the hub.
 const SessionCookieName = "ourchive_session"
 
-// HubError is a refusal from a hub, with its HTTP status and message.
-type HubError struct {
-	Status int
-	Msg    string
-}
-
-func (e *HubError) Error() string { return e.Msg }
+// HubError is a refusal from a hub, with its HTTP status and message. It is the device keys'
+// type, so a refusal from either side matches errors.As.
+type HubError = devicekeys.HubError
 
 // HubPin is what /api/health says about a hub's identity.
 type HubPin struct {
@@ -150,7 +146,7 @@ func (m *Manager) Join(ctx context.Context, opts JoinOptions) (*Session, error) 
 		profile, override = p, &p
 	}
 
-	acct, dev, err := m.keys(pin.HubID)
+	acct, dev, err := m.keys(ctx, pin.HubID)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +201,7 @@ func (m *Manager) Link(ctx context.Context, hubURL, sessionToken string) (*Sessi
 	if status.User == nil || status.User.ID == "" {
 		return nil, errors.New("sign in to this hub first, then link it")
 	}
-	acct, dev, err := m.keys(pin.HubID)
+	acct, dev, err := m.keys(ctx, pin.HubID)
 	if err != nil {
 		return nil, err
 	}
@@ -230,71 +226,90 @@ func (m *Manager) Link(ctx context.Context, hubURL, sessionToken string) (*Sessi
 	return requireSession(sess)
 }
 
-// SignIn opens a session on a hub the identity is on, with this device's key
-// (§8.2). If the hub doesn't list this device yet, the device list is pushed
-// once and the sign-in retried.
-func (m *Manager) SignIn(ctx context.Context, hubURL string) (*Session, error) {
+// DeviceCert issues this device's certificate for a hub the identity is on, for the device keys
+// to sign in with (§10): the account key signs the device's public key, and the hub's pinned ID
+// and key go with it. A hub that moved to hubURL is followed (keys derive from its ID).
+func (m *Manager) DeviceCert(ctx context.Context, hubURL string) (devicekeys.Cert, error) {
 	pin, err := m.CheckHub(ctx, hubURL)
 	if err != nil {
-		return nil, err
+		return devicekeys.Cert{}, err
 	}
-	if _, ok := m.membership(pin.HubID); !ok {
-		return nil, ErrNotMember
+	mem, ok := m.membership(pin.HubID)
+	if !ok {
+		return devicekeys.Cert{}, ErrNotMember
 	}
-	sess, err := m.signInOnce(ctx, hubURL, pin.HubID)
-	var he *HubError
-	if errors.As(err, &he) && he.Status == http.StatusForbidden && m.needsRosterPush(pin.HubID) {
-		if perr := m.PushRoster(ctx, pin.HubID); perr != nil {
-			return nil, perr
-		}
-		return m.signInOnce(ctx, hubURL, pin.HubID)
+	acct, dev, err := m.keys(ctx, pin.HubID)
+	if err != nil {
+		return devicekeys.Cert{}, err
 	}
-	if err == nil {
-		m.updateURL(pin, hubURL)
+	cert, err := identity.IssueCert(acct, pin.HubID, dev, identity.KindDevice, m.opts.DeviceName, m.now())
+	if err != nil {
+		return devicekeys.Cert{}, err
 	}
-	return sess, err
+	m.updateURL(pin, hubURL)
+	return devicekeys.Cert{HubID: pin.HubID, HubPubkey: mem.HubPubkey, URL: hubURL, Cert: cert}, nil
 }
 
-func (m *Manager) signInOnce(ctx context.Context, hubURL, hubID string) (*Session, error) {
-	acct, dev, err := m.keys(hubID)
+// EnsureListed pushes a newer device list to the hub at hubURL if this identity's copy doesn't
+// name this device yet, as after a restore. It reports whether it pushed one; a sign-in the hub
+// refused with 403 is worth one more try then.
+func (m *Manager) EnsureListed(ctx context.Context, hubURL string) (bool, error) {
+	pin, err := m.CheckHub(ctx, hubURL)
+	if err != nil {
+		return false, err
+	}
+	if _, ok := m.membership(pin.HubID); !ok {
+		return false, ErrNotMember
+	}
+	if !m.needsRosterPush(ctx, pin.HubID) {
+		return false, nil
+	}
+	if err := m.PushRoster(ctx, pin.HubID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// SignIn opens a session on a hub the identity is on with this device's key (§8.2), when this
+// Manager holds the device keys itself (Options.Device unset): it certifies the device, then
+// signs in with the keyring. If the hub doesn't list this device yet, the device list is pushed
+// once and the sign-in retried. The app signs in through its device keys instead
+// (clientcore.identitySignIn), so the background service can do it without the identity.
+func (m *Manager) SignIn(ctx context.Context, hubURL string) (*Session, error) {
+	if m.ring == nil {
+		return nil, errors.New("key sign-in runs where this device's keys are held")
+	}
+	c, err := m.DeviceCert(ctx, hubURL)
 	if err != nil {
 		return nil, err
 	}
-	var ch struct {
-		Nonce string `json:"nonce"`
-		HubID string `json:"hub_id"`
-	}
-	if err := m.call(ctx, http.MethodPost, hubURL+"/api/identity/challenge", "", nil, &ch, nil); err != nil {
+	if err := m.ring.Certify(c); err != nil {
 		return nil, err
 	}
-	if ch.HubID != hubID {
-		return nil, ErrHubKeyChanged
+	sess, err := m.ring.SignIn(ctx, hubURL)
+	var he *HubError
+	if errors.As(err, &he) && he.Status == http.StatusForbidden {
+		if pushed, perr := m.EnsureListed(ctx, hubURL); perr != nil {
+			return nil, perr
+		} else if pushed {
+			sess, err = m.ring.SignIn(ctx, hubURL)
+		}
 	}
-	cert, err := identity.IssueCert(acct, hubID, dev.Public().(ed25519.PublicKey), identity.KindDevice, m.opts.DeviceName, m.now())
 	if err != nil {
 		return nil, err
 	}
-	ts := m.now().Unix()
-	body := map[string]any{
-		"cert":  cert,
-		"nonce": ch.Nonce,
-		"ts":    ts,
-		"sig":   identity.SignAction(dev, identity.ActionSignIn, hubID, ch.Nonce, strconv.FormatInt(ts, 10)),
-	}
-	var sess *Session
-	if err := m.call(ctx, http.MethodPost, hubURL+"/api/identity/session", "", body, nil, func(resp *http.Response) {
-		sess = sessionFrom(resp, hubID)
-	}); err != nil {
-		return nil, err
-	}
-	return requireSession(sess)
+	return &Session{HubID: c.HubID, Token: sess.Token, Expires: sess.Expires}, nil
 }
 
 // needsRosterPush reports whether the stored device list for a hub lacks this device.
-func (m *Manager) needsRosterPush(hubID string) bool {
+func (m *Manager) needsRosterPush(ctx context.Context, hubID string) bool {
+	dev, err := m.devicePub(ctx, hubID)
+	if err != nil {
+		return false
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.id == nil || m.dev == nil {
+	if m.id == nil {
 		return false
 	}
 	signed, ok := m.id.Rosters[hubID]
@@ -305,11 +320,7 @@ func (m *Manager) needsRosterPush(hubID string) bool {
 	if err != nil {
 		return true
 	}
-	dev, err := m.dev.DeviceKey(hubID)
-	if err != nil {
-		return false
-	}
-	return !r.Contains(dev.Public().(ed25519.PublicKey))
+	return !r.Contains(dev)
 }
 
 // PushRoster sends a newer device list to one hub: the devices it already
@@ -319,7 +330,7 @@ func (m *Manager) PushRoster(ctx context.Context, hubID string) error {
 	if !ok {
 		return ErrNotMember
 	}
-	acct, dev, err := m.keys(hubID)
+	acct, dev, err := m.keys(ctx, hubID)
 	if err != nil {
 		return err
 	}
@@ -354,7 +365,7 @@ func (m *Manager) PushRosters(ctx context.Context) map[string]error {
 	m.mu.Unlock()
 	failed := map[string]error{}
 	for _, id := range ids {
-		if !m.needsRosterPush(id) {
+		if !m.needsRosterPush(ctx, id) {
 			continue
 		}
 		if err := m.PushRoster(ctx, id); err != nil {
@@ -366,8 +377,7 @@ func (m *Manager) PushRosters(ctx context.Context) map[string]error {
 
 // bundle makes this device's certificate and the next device list: the
 // devices in prev (if any) plus this one.
-func (m *Manager) bundle(hubID string, acct, dev ed25519.PrivateKey, prev *identity.Roster) (identity.Signed, identity.Signed, error) {
-	devPub := dev.Public().(ed25519.PublicKey)
+func (m *Manager) bundle(hubID string, acct ed25519.PrivateKey, devPub ed25519.PublicKey, prev *identity.Roster) (identity.Signed, identity.Signed, error) {
 	cert, err := identity.IssueCert(acct, hubID, devPub, identity.KindDevice, m.opts.DeviceName, m.now())
 	if err != nil {
 		return identity.Signed{}, identity.Signed{}, err

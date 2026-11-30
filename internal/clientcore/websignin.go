@@ -75,7 +75,7 @@ func (c *Core) OpenInBrowser(ctx context.Context, hubID string) error {
 	}
 	code, err := c.requestWebCode(ctx, hub)
 	if errors.Is(err, errNeedsKeySession) {
-		if !c.ident.Unlocked() {
+		if !c.ident.Unlocked() && (c.device == nil || !c.device.Has(hub.URL)) {
 			return errors.New("unlock your identity first, then try again")
 		}
 		if err := c.identitySignIn(ctx, hub); err != nil {

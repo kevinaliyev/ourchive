@@ -236,6 +236,7 @@ func (r *Runner) loadWorker(path string) (*worker, error) {
 	if err != nil || len(privBytes) != ed25519.PrivateKeySize {
 		return nil, errors.New("invalid private_key")
 	}
+	SealKeyOnDisk(path, cfg)
 	cfg.HubURL = NormalizeHubURL(cfg.HubURL)
 	if cfg.HubURL == "" {
 		return nil, errors.New("missing hub_url")

@@ -2,6 +2,7 @@ package clientidentity
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -114,19 +115,21 @@ func TestDeviceSecretIsProtected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.mu.Lock()
-	secret := m.dev[:]
-	m.mu.Unlock()
-	if SecureStoreAvailable() && bytes.Contains(raw, secret) {
+	if SecureStoreAvailable() && bytes.HasPrefix(raw, []byte("ourchive-plain-v1")) {
 		t.Fatal("device secret stored in the clear despite a secure store")
+	}
+	const hub = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	want, err := m.devicePub(context.Background(), hub)
+	if err != nil {
+		t.Fatal(err)
 	}
 	// Restarting keeps the same device secret.
 	m2 := newTestManager(t, dir)
 	if err := m2.Unlock("correct horse battery", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(m2.dev[:], secret) {
-		t.Fatal("device secret changed across restarts")
+	if got, err := m2.devicePub(context.Background(), hub); err != nil || !got.Equal(want) {
+		t.Fatalf("device key changed across restarts (%v)", err)
 	}
 }
 
@@ -141,7 +144,7 @@ func TestRestore(t *testing.T) {
 	}
 	file, _ := a.Export()
 	hub := "aaaaaaaaaaaaaaaaaaaaaaaaaa"
-	wantKey, _, _ := a.keys(hub)
+	wantKey, _ := a.accountKey(hub)
 
 	// From the file on a second device: same identity, new device secret.
 	b := newTestManager(t, t.TempDir())
@@ -151,11 +154,13 @@ func TestRestore(t *testing.T) {
 	if err := b.RestoreFile(file, "pw", strings.ToLower(created.SecretKey)); err != nil {
 		t.Fatal(err)
 	}
-	gotKey, _, _ := b.keys(hub)
+	gotKey, _ := b.accountKey(hub)
 	if !gotKey.Equal(wantKey) {
 		t.Fatal("restored file derives a different account key")
 	}
-	if bytes.Equal(a.dev[:], b.dev[:]) {
+	aDev, _ := a.devicePub(context.Background(), hub)
+	bDev, _ := b.devicePub(context.Background(), hub)
+	if aDev == nil || aDev.Equal(bDev) {
 		t.Fatal("each device needs its own device secret")
 	}
 
@@ -164,14 +169,14 @@ func TestRestore(t *testing.T) {
 	if _, err := c.RestorePhrase(created.Phrase, CreateOptions{Profile: ada, Password: "another long password", Passphrase: "extra"}); err != nil {
 		t.Fatal(err)
 	}
-	if k, _, _ := c.keys(hub); !k.Equal(wantKey) {
+	if k, _ := c.accountKey(hub); !k.Equal(wantKey) {
 		t.Fatal("phrase restore derives a different account key")
 	}
 	d := newTestManager(t, t.TempDir())
 	if _, err := d.RestorePhrase(created.Phrase, CreateOptions{Profile: ada, Password: "another long password"}); err != nil {
 		t.Fatal(err)
 	}
-	if k, _, _ := d.keys(hub); k.Equal(wantKey) {
+	if k, _ := d.accountKey(hub); k.Equal(wantKey) {
 		t.Fatal("a missing passphrase must give a different identity")
 	}
 	if _, err := newTestManager(t, t.TempDir()).RestorePhrase("abandon abandon", CreateOptions{Profile: ada, Password: "another long password"}); err == nil {

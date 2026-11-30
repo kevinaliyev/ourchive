@@ -45,7 +45,7 @@ func (m *Manager) PairServer(ctx context.Context, hubID, code, sessionToken stri
 	if err != nil {
 		return nil, err
 	}
-	acct, _, err := m.keys(hubID)
+	acct, err := m.accountKey(hubID)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/ipc"
 )
@@ -33,7 +34,7 @@ func TestSpawnRealService(t *testing.T) {
 	t.Setenv("APPDATA", filepath.Join(short, "home", "AppData", "Roaming"))
 	socket := filepath.Join(short, "local", "Ourchive", "service.sock")
 
-	spawnService = func() error { return startDetached(exe, "--service") }
+	spawnService = func() error { return startDetached(exe, serviceFlag) }
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	c, hello, err := connectService(ctx, socket)
@@ -49,6 +50,23 @@ func TestSpawnRealService(t *testing.T) {
 	}
 	if err := c.Call(ctx, hubsession.MethodSet, map[string]string{"hub_url": "http://nas.lan", "token": "x"}, nil); err == nil {
 		t.Fatal("the service must refuse an insecure hub address")
+	}
+	// The service holds the device keys, in the profile's identity folder.
+	device := devicekeys.NewRemote(c)
+	if err := device.Ensure(ctx); err != nil {
+		t.Fatalf("device.ensure: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(short, "home", ".config", "ourchive", "identity", "device.secret")); err != nil {
+		t.Fatalf("device secret: %v", err)
+	}
+	if pub, err := device.PublicKey(ctx, "aaaaaaaaaaaaaaaaaaaaaaaaaa"); err != nil || len(pub) != 32 {
+		t.Fatalf("device.pubkey: %v", err)
+	}
+	if err := device.Refresh(ctx); err != nil {
+		t.Fatalf("device.hubs: %v", err)
+	}
+	if _, err := serviceTrayShown(ctx, c); err != nil {
+		t.Fatalf("service.info: %v", err)
 	}
 	proxy := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return ipc.DialUpgrade(ctx, socket, hubsession.MethodProxy)

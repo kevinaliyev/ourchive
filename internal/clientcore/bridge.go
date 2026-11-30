@@ -103,9 +103,15 @@ func (c *Core) bridgeMux() http.Handler {
 			writeJSONError(w, statusFor(err), err.Error())
 			return
 		}
-		// Forget the session too, so re-adding the hub starts signed out.
+		// Forget the session and the device certificate too, so re-adding the hub starts signed
+		// out and nothing signs in to a hub the app no longer lists.
 		if err := c.sessions.Clear(r.Context(), hub.URL); err != nil {
 			log.Printf("forgetting the session for %s: %v", hub.URL, err)
+		}
+		if c.device != nil {
+			if err := c.device.Forget(r.Context(), hub.URL); err != nil {
+				log.Printf("forgetting this device's certificate for %s: %v", hub.URL, err)
+			}
 		}
 		c.changed()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -119,9 +125,10 @@ func (c *Core) bridgeMux() http.Handler {
 		}
 		if hub, ok := c.hubs.Get(id); ok {
 			c.probeHubAsync(hub)
+			// The device keys sign in if the hub needs it (and the user didn't sign out of it).
 			if !c.sessions.SignedIn(hub.URL) && c.ident != nil && c.ident.Unlocked() {
 				if _, member := c.ident.MembershipByURL(hub.URL); member {
-					c.identitySignInAsync(hub)
+					c.certifyAsync(hub)
 				}
 			}
 		}

@@ -73,6 +73,8 @@ export interface ClientHub {
   info?: ClientHubInfo;
   /** This device's identity is on this hub. */
   identity_linked: boolean;
+  /** This device signs in to the hub with its key by itself, without unlocking the identity. */
+  key_sign_in?: boolean;
 }
 
 // ---- Identity (mirrors internal/clientidentity.Status and clientcore.IdentityView) ----

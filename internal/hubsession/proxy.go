@@ -63,6 +63,11 @@ func NewProxy(store *Store, opts ProxyOptions) *Proxy {
 			// A hub must not be able to speak for the service.
 			resp.Header.Del(HeaderSession)
 			resp.Header.Del(HeaderUnreachable)
+			if resp.StatusCode == http.StatusUnauthorized && sentSession(resp.Request) {
+				if h := p.hooks.Load().Unauthorized; h != nil && hubURL != "" {
+					h(hubURL)
+				}
+			}
 			if report, changed := p.capture(hubURL, resp); changed {
 				if opts.Report {
 					resp.Header.Set(HeaderSession, report)
@@ -113,7 +118,8 @@ func (p *Proxy) capture(hubURL string, resp *http.Response) (report string, chan
 		}
 		expired := ck.Value == "" || ck.MaxAge < 0 || (!ck.Expires.IsZero() && ck.Expires.Before(time.Now()))
 		if expired {
-			_ = p.store.Clear(hubURL)
+			// The user signed out in the hub's UI: key sign-in must not undo that.
+			_ = p.store.SignOut(hubURL)
 			report, changed = "cleared", true
 			continue
 		}
@@ -131,6 +137,15 @@ func (p *Proxy) capture(hubURL string, resp *http.Response) (report string, chan
 		report, changed = "set "+strconv.FormatInt(unix, 10), true
 	}
 	return report, changed
+}
+
+// sentSession reports whether an outgoing request carried a hub session.
+func sentSession(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	ck, err := r.Cookie(CookieName)
+	return err == nil && ck.Value != ""
 }
 
 // parseReport reads HeaderSession: whether the hub is now signed in, and until when.

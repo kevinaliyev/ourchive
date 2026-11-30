@@ -138,17 +138,18 @@ func TestWebSignInWithTheAppEndToEnd(t *testing.T) {
 	if resigned.signedInEmail() != "ada@example.com" {
 		t.Fatal("browser not signed in after the app signed in again")
 	}
-	// Locked and signed out: it asks to unlock, and opens nothing.
+	// Locked and signed out: the device keys (held by the service) still sign in, without the
+	// identity (phase 4), so the browser is signed in all the same.
 	a.must(http.MethodPost, "/_client/identity/lock", nil, http.StatusOK)
 	a.dropSession(hubID)
-	if code, out := a.do(http.MethodPost, "/_client/hubs/"+hubID+"/open-in-browser", nil); code == http.StatusOK || !strings.Contains(out["error"].(string), "unlock") {
-		t.Fatalf("locked: %d %v", code, out)
-	}
-	if opened := a.shell.takeOpened(); len(opened) != 0 {
-		t.Fatalf("locked app opened %q", opened)
+	a.must(http.MethodPost, "/_client/hubs/"+hubID+"/open-in-browser", nil, http.StatusOK)
+	lockedBrowser := newFakeBrowser(t, srv.URL)
+	lockedBrowser.open(openedSignInLink(t, a, srv.URL), "none")
+	if lockedBrowser.signedInEmail() != "ada@example.com" {
+		t.Fatal("browser not signed in by a locked app")
 	}
 	a.must(http.MethodPost, "/_client/identity/unlock", map[string]any{"password": "correct horse battery"}, http.StatusOK)
-	waitFor(t, "key sign-in after unlock", func() bool { return a.signedInEmail() == "ada@example.com" })
+	waitFor(t, "signed in after unlock", func() bool { return a.signedInEmail() == "ada@example.com" })
 
 	// --- From the website: Sign in with the Ourchive app (ourchive://signin). ---
 	if err := a.core.HandleDeepLink("ourchive://signin?hub=" + url.QueryEscape(srv.URL)); err != nil {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/ipc"
 )
@@ -28,6 +29,12 @@ type remoteAgent struct {
 	socket string
 	// onConnect runs after each reconnect (not the first connection, which the caller set up).
 	onConnect func(context.Context)
+	// onKeys runs when the app's own service reports that sessions or device keys changed.
+	onKeys func(context.Context)
+	// onQuit runs once when the app's own service says it is stopping on purpose (Quit in its
+	// tray): the window exits too instead of starting it again. Set it with setOnQuit.
+	onQuit   func()
+	quitOnce sync.Once
 
 	mu     sync.Mutex
 	client *ipc.Client
@@ -81,7 +88,7 @@ var spawnService = func() error {
 	if err != nil {
 		return err
 	}
-	return startDetached(exe, "--service")
+	return startDetached(exe, serviceFlag)
 }
 
 func dialService(ctx context.Context, socket string) (*ipc.Client, ipc.Hello, error) {
@@ -182,12 +189,29 @@ func (a *remoteAgent) follow(c *ipc.Client) {
 	if err := c.Call(a.ctx, "subscribe", nil, nil); err != nil {
 		return
 	}
+	if a.onKeys != nil {
+		if err := c.Call(a.ctx, devicekeys.MethodSubscribe, nil, nil); err != nil {
+			log.Printf("background service: following device keys: %v", err)
+		}
+	}
+	if a.ownService() {
+		// Registers this connection for the service's "quit" event.
+		_, _ = serviceTrayShown(a.ctx, c)
+	}
 	for {
 		select {
 		case <-a.ctx.Done():
 			return
 		case ev, ok := <-c.Events():
 			if !ok {
+				return
+			}
+			if ev.Event == devicekeys.EventKeys && a.onKeys != nil {
+				go a.onKeys(a.ctx)
+				continue
+			}
+			if ev.Event == eventQuit {
+				a.quitting()
 				return
 			}
 			if ev.Event != "status" {
@@ -199,6 +223,43 @@ func (a *remoteAgent) follow(c *ipc.Client) {
 			}
 		}
 	}
+}
+
+// serviceTrayShown asks the app's own service whether it shows the tray (service.info), which
+// also signs this connection up for its "quit" event.
+func serviceTrayShown(ctx context.Context, c *ipc.Client) (bool, error) {
+	var info struct {
+		Tray bool `json:"tray"`
+	}
+	if err := c.Call(ctx, methodServiceInfo, nil, &info); err != nil {
+		return false, err
+	}
+	return info.Tray, nil
+}
+
+// setOnQuit sets what runs when the service quits on purpose.
+func (a *remoteAgent) setOnQuit(fn func()) {
+	a.mu.Lock()
+	a.onQuit = fn
+	a.mu.Unlock()
+}
+
+// quitting handles the service's "quit" event: stop following it (so the loop doesn't start it
+// again) and let the window exit.
+func (a *remoteAgent) quitting() {
+	if a.ctx.Err() != nil {
+		return // the window is already quitting
+	}
+	a.quitOnce.Do(func() {
+		log.Print("the background service is quitting; closing the window too")
+		a.mu.Lock()
+		fn := a.onQuit
+		a.mu.Unlock()
+		a.cancel()
+		if fn != nil {
+			go fn()
+		}
+	})
 }
 
 // apply mirrors a service snapshot into the local board the UI subscribes to.

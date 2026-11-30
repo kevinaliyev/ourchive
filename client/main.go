@@ -47,8 +47,13 @@ var version = ourversion.Version
 
 const appID = "com.ourchive.client"
 
-// backgroundFlag is passed by the login item so the app starts in the tray.
+// backgroundFlag starts the window hidden. Older login items passed it; the login item now
+// starts the background service instead (serviceFlag), which shows the tray.
 const backgroundFlag = "--background"
+
+// serviceFlag runs this executable as the background service: sharing, hub sessions, key
+// sign-in and the tray, with no window.
+const serviceFlag = "--service"
 
 // logArgs is the command line as the log shows it. An ourchive:// link keeps its hub but loses
 // every other value: a sign-in link carries a one-time code, and a join link an invite.
@@ -93,7 +98,7 @@ func fatalf(format string, args ...any) {
 
 func main() {
 	background := flag.Bool(strings.TrimPrefix(backgroundFlag, "--"), false, "start hidden in the system tray")
-	service := flag.Bool("service", false, "run the background service that shares this computer's folders (no window)")
+	service := flag.Bool(strings.TrimPrefix(serviceFlag, "--"), false, "run the background service that shares this computer's folders (no window)")
 	flag.Parse()
 	if *service {
 		// The window starts this; it runs sharing so closing or crashing the window doesn't stop it.
@@ -188,10 +193,16 @@ func main() {
 	// Only the first copy gets here.
 	contributor = startContributor()
 	defer contributor.stop()
+	if !isMobile {
+		// Start at login now starts the background service; replace the old item that started
+		// the window in the tray.
+		go migrateLoginItem()
+	}
 
 	core, err = clientcore.New(clientcore.Options{
 		StatePath:       appStatePath(),
 		Sessions:        contributor.sessions,
+		Device:          contributor.device,
 		Version:         version,
 		Shell:           shell,
 		Agent:           contributor.agent,
@@ -200,7 +211,7 @@ func main() {
 		ApproveFolder:   contributor.approveFolder,
 		Mobile:          isMobile,
 		ContributorNote: contributor.note,
-		IdentityDir:     filepath.Join(agentcore.ConfigDir(), "identity"),
+		IdentityDir:     identityDir(),
 		PreferencesPath: prefs.DefaultPath(),
 	})
 	if err != nil {
@@ -234,7 +245,12 @@ func main() {
 		app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 			shell.ShowWindow()
 		})
-		newTray(app, core, shell, contributor).start()
+		// The background service shows the tray when it runs; the window only stands in for it.
+		if !contributor.serviceTray {
+			newTray(app, windowTray{core: core, shell: shell, contributor: contributor}).start()
+		}
+		// Quit in the service's tray closes the window too.
+		contributor.onServiceQuit(app.Quit)
 
 		windows := &windowController{window: window}
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
@@ -265,6 +281,10 @@ func main() {
 	}
 	log.Print("ourchive client exiting normally")
 }
+
+// identityDir holds the identity and this device's keys (device.secret, device.certs). The window
+// keeps the identity; the background service holds the device keys.
+func identityDir() string { return filepath.Join(agentcore.ConfigDir(), "identity") }
 
 // appStatePath is the window's saved hubs (state.json). Hub sessions sit beside it in
 // sessions.json (clientcore.SessionsPath), which the background service keeps when it runs.

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ourchive/ourchive/internal/agentstatus"
+	"github.com/ourchive/ourchive/internal/devicekeys"
 	"github.com/ourchive/ourchive/internal/hostservice"
 	"github.com/ourchive/ourchive/internal/hubsession"
 	"github.com/ourchive/ourchive/internal/ipc"
@@ -52,9 +53,16 @@ func serve(t *testing.T, socket string, e *fakeEngine, hubs string) func() {
 	return serveAs(t, socket, "stand-in", e, hubs, "")
 }
 
-// serveAs runs a stand-in service called name. A sessionsPath also serves hub sessions and the
-// proxy from that file, as the app's own service does.
+// serveAs runs a stand-in service called name. A sessionsPath also serves hub sessions, the
+// proxy and device keys (in an identity folder beside it), as the app's own service does.
 func serveAs(t *testing.T, socket, name string, e *fakeEngine, hubs, sessionsPath string) func() {
+	t.Helper()
+	stop, _, _ := serveApp(t, socket, name, e, hubs, sessionsPath)
+	return stop
+}
+
+// serveApp is serveAs that also returns the service's session store and its service.info.
+func serveApp(t *testing.T, socket, name string, e *fakeEngine, hubs, sessionsPath string) (func(), *hubsession.Store, *serviceInfo) {
 	t.Helper()
 	l, err := ipc.Listen(socket)
 	if err != nil {
@@ -63,16 +71,24 @@ func serveAs(t *testing.T, socket, name string, e *fakeEngine, hubs, sessionsPat
 	ctx, cancel := context.WithCancel(context.Background())
 	s := ipc.NewServer(name, version)
 	hostservice.Register(s, e, hostservice.Options{HubsDir: hubs})
+	var store *hubsession.Store
+	info := newServiceInfo()
 	if sessionsPath != "" {
-		store, err := hubsession.Open(sessionsPath)
+		store, err = hubsession.Open(sessionsPath)
 		if err != nil {
 			t.Fatal(err)
 		}
 		hubsession.Register(ctx, s, store, hubsession.ProxyOptions{ClientVersion: version})
+		ring, err := devicekeys.Open(devicekeys.Options{Dir: filepath.Join(filepath.Dir(sessionsPath), "identity")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		devicekeys.Register(s, devicekeys.NewKeeper(ring, store))
+		info.register(s)
 	}
 	done := make(chan struct{})
 	go func() { _ = s.Serve(ctx, l); close(done) }()
-	return func() { cancel(); <-done }
+	return func() { cancel(); <-done }, store, info
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -179,9 +195,9 @@ func TestWindowUsesTheServiceSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := newRemoteAgent(c, hello, socket)
-	sessions := serviceSessions(ctx, a)
-	if sessions == nil {
-		t.Fatal("the app's own service should keep the sessions")
+	sessions, device := serviceSessions(ctx, a)
+	if sessions == nil || device == nil {
+		t.Fatal("the app's own service should keep the sessions and device keys")
 	}
 	a.start()
 	defer a.close(false)
@@ -232,8 +248,8 @@ func TestWindowKeepsSessionsWithTheCLIService(t *testing.T) {
 	}
 	a := newRemoteAgent(c, hello, socket)
 	defer a.close(false)
-	if s := serviceSessions(ctx, a); s != nil {
-		t.Fatalf("sessions should stay in the window, got %T", s)
+	if s, d := serviceSessions(ctx, a); s != nil || d != nil {
+		t.Fatalf("sessions and device keys should stay in the window, got %T, %T", s, d)
 	}
 }
 
@@ -307,4 +323,83 @@ func TestQuitStopsTheAppsOwnService(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The service signs in by itself (key sign-in, renewals) while the window runs: the window hears
+// about it from the "keys" event and shows the hub signed in.
+func TestWindowHearsTheServiceSignIn(t *testing.T) {
+	dir := shortDir(t)
+	socket := filepath.Join(dir, "s.sock")
+	stop, store, _ := serveApp(t, socket, serviceName, &fakeEngine{board: agentstatus.NewBoard()}, filepath.Join(dir, "hubs"), filepath.Join(dir, "sessions.json"))
+	defer stop()
+	spawnService = func() error { return nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, hello, err := connectService(ctx, socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newRemoteAgent(c, hello, socket)
+	sessions, _ := serviceSessions(ctx, a)
+	changed := make(chan struct{}, 8)
+	sessions.SetHooks(hubsession.Hooks{Changed: func() { changed <- struct{}{} }})
+	a.start()
+	defer a.close(false)
+	time.Sleep(200 * time.Millisecond) // let the loop subscribe
+
+	if err := store.Set("https://hub.example", "sid-key", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the window wasn't told about the service's sign-in")
+	}
+	if !sessions.SignedIn("https://hub.example") {
+		t.Fatal("the window doesn't show the service's sign-in")
+	}
+}
+
+// Quit in the service's tray tells the window to exit; the window doesn't start the service
+// again, and it knows the service shows the tray.
+func TestServiceQuitClosesTheWindow(t *testing.T) {
+	spawned := 0
+	spawnService = func() error { spawned++; return nil }
+	t.Cleanup(func() { spawnService = func() error { return nil } })
+
+	dir := shortDir(t)
+	socket := filepath.Join(dir, "s.sock")
+	stop, _, info := serveApp(t, socket, serviceName, &fakeEngine{board: agentstatus.NewBoard()}, filepath.Join(dir, "hubs"), filepath.Join(dir, "sessions.json"))
+	info.setTray(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, hello, err := connectService(ctx, socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shown, err := serviceTrayShown(ctx, c); err != nil || !shown {
+		t.Fatalf("service.info tray = %v, %v", shown, err)
+	}
+	a := newRemoteAgent(c, hello, socket)
+	quit := make(chan struct{})
+	a.setOnQuit(func() { close(quit) })
+	a.start()
+	defer a.close(false)
+	time.Sleep(200 * time.Millisecond) // let the loop sign up for the event
+
+	stopped := false
+	info.quit("Quit in the tray", func() { stopped = true; stop() })
+	select {
+	case <-quit:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the window wasn't told to quit")
+	}
+	if !stopped {
+		t.Fatal("the service didn't stop")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if spawned != 0 {
+		t.Fatalf("the window started the service again %d times after it quit", spawned)
+	}
+	info.quit("again", func() { t.Fatal("quit ran twice") })
 }

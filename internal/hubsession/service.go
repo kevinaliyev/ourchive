@@ -33,8 +33,8 @@ const (
 
 // Register adds the session methods and the proxy to srv. The proxy reports captured sessions
 // and unreachable hubs in response headers, so the window hears about them. Its HTTP server
-// stops when ctx ends.
-func Register(ctx context.Context, srv *ipc.Server, store *Store, opts ProxyOptions) {
+// stops when ctx ends. It returns the proxy, for the service's own hooks.
+func Register(ctx context.Context, srv *ipc.Server, store *Store, opts ProxyOptions) *Proxy {
 	opts.Report = true
 	proxy := NewProxy(store, opts)
 	type hubReq struct {
@@ -113,6 +113,7 @@ func Register(ctx context.Context, srv *ipc.Server, store *Store, opts ProxyOpti
 		case <-ctx.Done():
 		}
 	})
+	return proxy
 }
 
 // serviceHandler checks what the window asked for before proxying it: a hub address the app

@@ -1,6 +1,6 @@
 //go:build windows
 
-package clientidentity
+package securestore
 
 import (
 	"errors"
@@ -9,10 +9,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const secureStoreAvailable = true
+const available = true
 
-// dpapiEntropy ties sealed blobs to this app, so another program's
-// CryptUnprotectData call without it can't open them.
+// dpapiEntropy ties sealed blobs to this app. It is the value the identity used before this
+// package existed, so files sealed then still open.
 var dpapiEntropy = []byte("ourchive/v1/securestore")
 
 func blob(b []byte) *windows.DataBlob {

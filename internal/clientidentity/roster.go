@@ -18,7 +18,7 @@ import (
 // checked against the account key and hub ID and kept locally when it's newer. If the hub can't
 // answer (an older hub, or offline), this device's copy is used. nil means neither has one.
 func (m *Manager) currentRoster(ctx context.Context, hubID string) (*identity.Roster, error) {
-	acct, _, err := m.keys(hubID)
+	acct, err := m.accountKey(hubID)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (m *Manager) Recognize(ctx context.Context, hubURL string) (bool, error) {
 	if _, ok := m.membership(pin.HubID); ok {
 		return true, nil
 	}
-	acct, _, err := m.keys(pin.HubID)
+	acct, err := m.accountKey(pin.HubID)
 	if err != nil {
 		return false, err
 	}
