@@ -52,6 +52,26 @@ Caddy automatically provisions and renews Let's Encrypt HTTPS certificates for b
 
 4. Visit `https://archive.yourdomain.com` to complete **First-Run Setup** and create the initial `host_admin` account. Setup asks for the code the hub prints in its log when it starts with no accounts (`docker compose logs hub | grep "setup code"`), so nobody else can claim a new hub first. Set `OURCHIVE_SETUP_CODE` to choose it yourself.
 
+### If the server already runs Caddy or nginx
+
+The bundled Caddy container needs ports 80 and 443. If another proxy already has them,
+`docker compose up` fails with "address already in use" while the hub itself starts fine. Keep
+your proxy, and add a `docker-compose.override.yml` next to `docker-compose.yml`:
+
+```yaml
+services:
+  hub:
+    ports:
+      - "127.0.0.1:8080:8080"
+  caddy:
+    profiles: ["bundled-caddy"]
+```
+
+A plain `docker compose up -d --build` then starts only the hub, listening on `127.0.0.1:8080`.
+Point both domains there in your proxy, with response buffering off (`flush_interval -1` in Caddy,
+as in [deploy/Caddyfile](../deploy/Caddyfile)). Reload the proxy after editing its config, and
+check it with `caddy validate` (or `nginx -t`) first.
+
 ### Updating After a Git Pull (Zero Data Loss)
 Your SQLite database (`./data/ourchive.db`) and thumbnail cache (`./data/thumbs/`) are mounted on the host outside the container, and schema migrations run automatically on startup:
 
@@ -68,6 +88,9 @@ sqlite3 data/ourchive.db ".backup 'data/ourchive-backup-$(date +%F).db'"
 ```
 
 *(If `sqlite3` is not installed on the host, stop the container briefly and copy `data/ourchive.db`.)*
+
+Also keep a copy of `data/hub_identity.key`. It's the hub's own key, made on first start. If it's
+lost, the hub starts with a new identity, and apps that joined it will refuse to connect to it.
 
 ---
 
