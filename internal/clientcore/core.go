@@ -220,7 +220,7 @@ type State struct {
 	SuggestedHub *SuggestedHubView `json:"suggested_hub,omitempty"`
 	// PendingWebSignIn is the website's "Sign in with the Ourchive app" request, waiting for a click.
 	PendingWebSignIn *PendingWebSignInView `json:"pending_web_sign_in,omitempty"`
-	Downloads    []Download        `json:"downloads"`
+	Downloads        []Download            `json:"downloads"`
 	// Identity is nil when this build has identities turned off.
 	Identity    *IdentityView    `json:"identity,omitempty"`
 	PendingJoin *PendingJoinView `json:"pending_join,omitempty"`
