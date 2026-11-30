@@ -60,6 +60,13 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
   const [passkeysAvailable, setPasskeysAvailable] = useState(false);
   const [oidcProviders, setOidcProviders] = useState<{ id: string; name: string }[]>([]);
   const abortConditionalRef = useRef<(() => void) | null>(null);
+  // The passkey request reads the latest callback through this ref. The parent passes a new
+  // function on every redraw, and restarting the request each time made the browser offer a
+  // passkey again and again.
+  const onAuthenticatedRef = useRef(onAuthenticated);
+  useEffect(() => {
+    onAuthenticatedRef.current = onAuthenticated;
+  }, [onAuthenticated]);
 
   useEffect(() => {
     if (!initialized) {
@@ -83,14 +90,14 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
     if (!initialized || mode !== "login" || !passkeysAvailable) return;
     abortConditionalRef.current?.();
     abortConditionalRef.current = startConditionalPasskeyLogin(
-      (u) => onAuthenticated(u),
+      (u) => onAuthenticatedRef.current(u),
       (msg) => setError(msg),
     );
     return () => {
       abortConditionalRef.current?.();
       abortConditionalRef.current = null;
     };
-  }, [initialized, mode, passkeysAvailable, onAuthenticated]);
+  }, [initialized, mode, passkeysAvailable]);
 
   async function handlePasskeySignIn() {
     setError(null);
@@ -105,7 +112,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
       }
       // Re-arm conditional autofill if user cancelled the explicit prompt
       abortConditionalRef.current = startConditionalPasskeyLogin(
-        (user) => onAuthenticated(user),
+        (user) => onAuthenticatedRef.current(user),
         (msg) => setError(msg),
       );
     } catch (err) {
