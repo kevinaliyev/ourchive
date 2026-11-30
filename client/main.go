@@ -37,8 +37,9 @@ import (
 //go:embed all:frontend/dist
 var embedded embed.FS
 
-// version is the shared internal/version, the same one hubs report. Stamp it with
-// -ldflags "-X github.com/ourchive/ourchive/internal/version.Version=v0.4.0"; "-X main.version"
+// version starts as the shared internal/version, the same one hubs report. CI sets it from a
+// generated version_release.go; for a local build use
+// -ldflags "-X github.com/ourchive/ourchive/internal/version.Version=v0.4.0". "-X main.version"
 // does nothing, because this variable is set from another package's.
 var version = ourversion.Version
 
