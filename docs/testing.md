@@ -185,6 +185,12 @@ go build -o ourchive-agent.exe ./cmd/agent
    - Remove "nas" and confirm. The running `ourchive-agent run` stops with "no longer accepts this server", and "nas" goes offline. Its folders are untouched.
    - With the identity locked, the card asks you to unlock instead of listing.
 
+### Website sign-in and passkeys
+
+1. **No passkey prompt you didn't ask for.** In a browser that has never used a passkey on the hub, open the sign-in page and click around, switch Dark/Light: no passkey or "security key" window opens. "Sign in with passkey" still opens one.
+2. **Passkey autofill.** Sign in once with "Sign in with passkey" (or save a passkey under Passkeys & Profile). From then on, that browser's sign-in page suggests the passkey in the email field, and it asks only once per visit.
+3. **Forgetting.** Remove the account's last passkey under Passkeys & Profile. The sign-in page in that browser stops offering passkeys on its own.
+
 ### Hosted hub
 
 1. **HSTS.** After deploying, `curl -sI https://<your hub>/ | Select-String Strict-Transport` shows `max-age=31536000`.

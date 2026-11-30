@@ -7,6 +7,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Fingerprint, KeyRound, LogOut, Pencil, Plus, Radio, Settings, Trash2 } from "lucide-react";
 import { AccountIdentity, api, PublicNetworkConfig, User } from "../api";
 import {
+  forgetPasskeyUsed,
   getPasskeyCapabilities,
   registerNewPasskey,
   StoredPasskeyCredential,
@@ -139,6 +140,7 @@ export function UserSettingsFlyout({
     if (!window.confirm(`Remove passkey "${cred.name}"?`)) return;
     try {
       await api.deletePasskey(cred.id);
+      if (passkeys.length <= 1) forgetPasskeyUsed();
       await loadPasskeys();
     } catch (err) {
       setPkError(err instanceof Error ? err.message : "Delete failed");

@@ -28,6 +28,33 @@ export interface PasskeyCapabilities {
   platformAuthenticator: boolean;
 }
 
+// Set once this browser signs in with a passkey or saves one (storage is per site, so per hub).
+// Until then the sign-in page doesn't ask for passkeys on its own: many browsers answer that
+// request with a full Windows window offering a USB security key, even to people who never set
+// up a passkey. The "Sign in with passkey" button always works.
+const PASSKEY_USED_KEY = "ourchive-passkey-used";
+
+export function passkeyUsedHere(): boolean {
+  try {
+    return localStorage.getItem(PASSKEY_USED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function rememberPasskeyUsed(): void {
+  try {
+    localStorage.setItem(PASSKEY_USED_KEY, "1");
+  } catch {}
+}
+
+/** After the last passkey is removed, the sign-in page stops offering passkeys on its own. */
+export function forgetPasskeyUsed(): void {
+  try {
+    localStorage.removeItem(PASSKEY_USED_KEY);
+  } catch {}
+}
+
 export function isValidBase64Url(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -165,17 +192,20 @@ async function verifyPasskeyLogin(
     throw new Error(body.error || `Passkey sign-in failed (${res.status})`);
   }
   const data = await res.json();
+  rememberPasskeyUsed();
   return data.user as User;
 }
 
 /**
- * Starts silent Conditional UI passkey autofill. Returns an abort function to cancel before explicit button triggers.
+ * Starts silent Conditional UI passkey autofill, only in a browser that has used a passkey here
+ * before (see PASSKEY_USED_KEY). Returns an abort function to cancel before explicit button triggers.
  */
 export function startConditionalPasskeyLogin(
   onAuthenticated: (user: User) => void,
   onError?: (msg: string) => void,
 ): () => void {
   const controller = new AbortController();
+  if (!passkeyUsedHere()) return () => controller.abort();
   (async () => {
     const caps = await getPasskeyCapabilities();
     if (!caps.conditionalGet || controller.signal.aborted) return;
@@ -287,6 +317,7 @@ export async function registerNewPasskey(nickname = "", promotion = false): Prom
       throw new Error(body.error || "Passkey registration verification failed");
     }
     const data = await verifyRes.json();
+    rememberPasskeyUsed();
     return data.credential as StoredPasskeyCredential;
   } catch (err) {
     if (!(err instanceof Error && err.message.includes("verification failed"))) {
