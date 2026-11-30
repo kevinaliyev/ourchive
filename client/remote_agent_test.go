@@ -236,3 +236,75 @@ func TestWindowKeepsSessionsWithTheCLIService(t *testing.T) {
 		t.Fatalf("sessions should stay in the window, got %T", s)
 	}
 }
+
+// serveWithShutdown runs a stand-in service called name that offers "shutdown", as the app's own
+// service does. It returns a channel closed when shutdown is asked for, and a stop function.
+func serveWithShutdown(t *testing.T, socket, name string) (<-chan struct{}, func()) {
+	t.Helper()
+	l, err := ipc.Listen(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	asked := make(chan struct{})
+	var once sync.Once
+	s := ipc.NewServer(name, version)
+	hostservice.Register(s, &fakeEngine{board: agentstatus.NewBoard()}, hostservice.Options{
+		HubsDir: filepath.Join(filepath.Dir(socket), "hubs"),
+		Shutdown: func() {
+			once.Do(func() { close(asked) })
+			cancel()
+		},
+	})
+	done := make(chan struct{})
+	go func() { _ = s.Serve(ctx, l); close(done) }()
+	return asked, func() { cancel(); <-done }
+}
+
+// Quitting the app stops its own service, even while the window is following its status: the
+// loop's connection closing must not swallow the shutdown. `ourchive-agent run` is left alone.
+func TestQuitStopsTheAppsOwnService(t *testing.T) {
+	spawned := 0
+	spawnService = func() error { spawned++; return nil }
+	t.Cleanup(func() { spawnService = func() error { return nil } })
+
+	for _, tc := range []struct {
+		name     string
+		wantStop bool
+	}{
+		{serviceName, true},
+		{"ourchive-agent", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			socket := filepath.Join(shortDir(t), "s.sock")
+			asked, stop := serveWithShutdown(t, socket, tc.name)
+			defer stop()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			c, hello, err := connectService(ctx, socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := newRemoteAgent(c, hello, socket)
+			a.start()
+			// Let the loop subscribe, as it does while the window runs.
+			time.Sleep(200 * time.Millisecond)
+			a.close(true)
+
+			select {
+			case <-asked:
+				if !tc.wantStop {
+					t.Fatal("quitting the window stopped `ourchive-agent run`")
+				}
+			case <-time.After(2 * time.Second):
+				if tc.wantStop {
+					t.Fatal("quitting the window left the app's own service running")
+				}
+			}
+			if spawned != 0 {
+				t.Fatalf("the service was started again %d times while quitting", spawned)
+			}
+		})
+	}
+}

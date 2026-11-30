@@ -54,6 +54,10 @@ func connectService(ctx context.Context, socket string) (*ipc.Client, ipc.Hello,
 	if err == nil {
 		return c, hello, nil
 	}
+	// The window is quitting: don't start a service it would leave behind.
+	if ctx.Err() != nil {
+		return nil, ipc.Hello{}, ctx.Err()
+	}
 	if serr := spawnService(); serr != nil {
 		return nil, ipc.Hello{}, fmt.Errorf("start the background service: %w", serr)
 	}
@@ -260,22 +264,41 @@ func (a *remoteAgent) AddHub(configPath string) error {
 // close ends the window's connection. With stopService, it first asks the app's own service to
 // stop (the user quit); `ourchive-agent run` is never stopped from here.
 func (a *remoteAgent) close(stopService bool) {
-	// Stop the reconnect loop first, so it doesn't start the service again when it stops.
+	// Stop the reconnect loop first, so it doesn't start the service again when it stops, and
+	// wait for it: it closes its connection on the way out. If start was never called, mark the
+	// loop as done so this doesn't wait for it.
 	a.cancel()
-	a.mu.Lock()
-	c, ours := a.client, a.hello.Service == serviceName
-	a.mu.Unlock()
-	if c != nil {
-		if stopService && ours {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			if err := c.Call(ctx, "shutdown", nil, nil); err != nil {
-				log.Printf("stopping the background service: %v", err)
-			}
-			cancel()
-		}
-		_ = c.Close()
-	}
-	// If start was never called, mark the loop as done so this doesn't wait for it.
 	a.started.Do(func() { close(a.done) })
 	<-a.done
+	a.mu.Lock()
+	c, ours := a.client, a.hello.Service == serviceName
+	a.client = nil
+	a.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+	if stopService && ours {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stopOwnService(ctx, a.socket); err != nil {
+			log.Printf("stopping the background service: %v", err)
+		}
+	}
+}
+
+// stopOwnService asks the app's own service on socket to stop, over a connection of its own.
+// `ourchive-agent run`, or nothing at all, is left alone.
+func stopOwnService(ctx context.Context, socket string) error {
+	c, hello, err := dialService(ctx, socket)
+	if err != nil {
+		if errors.Is(err, ipc.ErrNoService) {
+			return nil
+		}
+		return err
+	}
+	defer c.Close()
+	if hello.Service != serviceName {
+		return nil
+	}
+	return c.Call(ctx, "shutdown", nil, nil)
 }

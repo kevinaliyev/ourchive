@@ -138,6 +138,24 @@ func seedApprovals(cfgPath string, mounts []protocol.FolderMount) []string {
 	return folders
 }
 
+// WaitingApproval returns the shares in mounts (as a hub config saved them) that still wait for
+// approval. The saved flags only change on the hub's next settings push, so a folder approved
+// since then is left out.
+func WaitingApproval(cfgPath string, mounts []protocol.FolderMount) []protocol.FolderMount {
+	approved := currentApprovals(cfgPath)
+	var out []protocol.FolderMount
+	for _, m := range mounts {
+		if !m.NeedsApproval {
+			continue
+		}
+		if abs, err := normalizeLocalPath(m.LocalPath); err == nil && isApproved(approved, abs) {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
 // currentApprovals reads the list for a check; a broken or missing list approves nothing.
 func currentApprovals(cfgPath string) []string {
 	folders, _, err := LoadApprovals(cfgPath)

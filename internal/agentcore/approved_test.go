@@ -100,6 +100,36 @@ func TestUnapprovedFolderIsNotMarked(t *testing.T) {
 	}
 }
 
+// `ourchive-agent approve` lists what still waits: a folder approved since the hub last pushed
+// its settings (so its saved flag is stale) isn't listed again.
+func TestWaitingApprovalSkipsApprovedFolders(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "hub.json")
+	music := filepath.Join(dir, "Music")
+	videos := filepath.Join(dir, "Videos")
+	for _, d := range []string{music, filepath.Join(music, "Live"), videos} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := []protocol.FolderMount{
+		{ID: "a", Name: "music", LocalPath: music, NeedsApproval: true, Rejected: true},
+		{ID: "b", Name: "live", LocalPath: filepath.Join(music, "Live"), NeedsApproval: true, Rejected: true},
+		{ID: "c", Name: "videos", LocalPath: videos, NeedsApproval: true, Rejected: true},
+		{ID: "d", Name: "served", LocalPath: dir},
+	}
+	if got := WaitingApproval(cfgPath, saved); len(got) != 3 {
+		t.Fatalf("before approving: %v", got)
+	}
+	if err := ApproveFolder(cfgPath, music); err != nil {
+		t.Fatal(err)
+	}
+	got := WaitingApproval(cfgPath, saved)
+	if len(got) != 1 || got[0].ID != "c" {
+		t.Fatalf("after approving Music (and so Music\\Live): %v", got)
+	}
+}
+
 func TestSeedingSkipsWaitingShares(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "hub.json")

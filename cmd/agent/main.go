@@ -508,14 +508,11 @@ func runApprove(args []string) {
 		log.Fatalf("no enrolled hub at %s: %v", cfgPath, err)
 	}
 	if fs.NArg() == 0 {
-		waiting := 0
-		for _, m := range cfg.Mounts {
-			if m.NeedsApproval {
-				fmt.Printf("  waiting: %-24s %s\n", m.Name, m.LocalPath)
-				waiting++
-			}
+		waiting := agentcore.WaitingApproval(cfgPath, cfg.Mounts)
+		for _, m := range waiting {
+			fmt.Printf("  waiting: %-24s %s\n", m.Name, m.LocalPath)
 		}
-		if waiting == 0 {
+		if len(waiting) == 0 {
 			fmt.Printf("No folders from %s are waiting for approval.\n", cfg.HubURL)
 		} else {
 			fmt.Println("Approve one with: ourchive-agent approve --hub " + cfg.HubURL + " <path>")

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -36,14 +37,44 @@ import (
 //go:embed all:frontend/dist
 var embedded embed.FS
 
-// version is stamped by CI (version_release.go) or with -ldflags "-X main.version=v0.4.0". It
-// starts as the shared internal/version, the same one hubs report.
+// version is the shared internal/version, the same one hubs report. Stamp it with
+// -ldflags "-X github.com/ourchive/ourchive/internal/version.Version=v0.4.0"; "-X main.version"
+// does nothing, because this variable is set from another package's.
 var version = ourversion.Version
 
 const appID = "com.ourchive.client"
 
 // backgroundFlag is passed by the login item so the app starts in the tray.
 const backgroundFlag = "--background"
+
+// logArgs is the command line as the log shows it. An ourchive:// link keeps its hub but loses
+// every other value: a sign-in link carries a one-time code, and a join link an invite.
+func logArgs(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = a
+		if !strings.HasPrefix(strings.ToLower(a), "ourchive:") {
+			continue
+		}
+		u, err := url.Parse(a)
+		if err != nil {
+			out[i] = "ourchive:(unreadable link)"
+			continue
+		}
+		if u.RawQuery == "" && u.Fragment == "" {
+			continue
+		}
+		q := u.Query()
+		for k := range q {
+			if k != "hub" {
+				q.Set(k, "hidden")
+			}
+		}
+		u.RawQuery, u.Fragment, u.RawFragment = q.Encode(), "", ""
+		out[i] = u.String()
+	}
+	return out
+}
 
 // logFile is where this run's log goes; fatal errors point the user at it.
 var logFile string
@@ -72,7 +103,7 @@ func main() {
 	if err != nil {
 		log.Printf("warning: log file unavailable (%s): %v", logPath, err)
 	}
-	log.Printf("ourchive client %s starting (args: %q)", version, os.Args[1:])
+	log.Printf("ourchive client %s starting (args: %q)", version, logArgs(os.Args[1:]))
 	// Before Wails hands a second launch (an ourchive:// link) to the running copy.
 	allowForegroundHandoff()
 	go registerURLScheme()
