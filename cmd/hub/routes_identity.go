@@ -454,6 +454,8 @@ func (h *hubApp) registerIdentityRoutes(appMux *http.ServeMux) {
 		adminAudit(r, "identity.relink_code_issued", "user", id, nil)
 		writeJSON(w, http.StatusCreated, map[string]any{"code": code, "expires": exp.Format(time.RFC3339)})
 	}))
+
+	h.registerWebHandoffRoutes(appMux)
 }
 
 func decodeIdentityBody(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -469,6 +471,10 @@ func decodeIdentityBody(w http.ResponseWriter, r *http.Request, v any) bool {
 func writeIdentityError(w http.ResponseWriter, err error) {
 	var pe *hubidentity.Error
 	if errors.As(err, &pe) {
+		if pe.Code != "" {
+			writeJSON(w, pe.Status, map[string]string{"error": pe.Msg, "code": pe.Code})
+			return
+		}
 		writeError(w, pe.Status, pe.Msg)
 		return
 	}

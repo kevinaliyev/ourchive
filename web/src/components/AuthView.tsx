@@ -2,16 +2,23 @@
  * AuthView — First-run Host Admin setup, email/username sign-in, and invite-only registration.
  * Dynamically adapts required identifier fields to the Hub's `auth_identity_mode` policy
  * and automatically prefills invite keys from `?invite=` deep links.
+ *
+ * On the website, sign-in is ordered: "Sign in with the Ourchive app" first in a browser that has
+ * used the app (the identity, kept in the app, signs it in), then email and password, then
+ * "Other ways to sign in" (the app button in other browsers, passkeys, SSO). Passkeys are an
+ * optional website sign-in and have nothing to do with the identity.
  */
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, Fingerprint, Globe, KeyRound } from "lucide-react";
 import { api, AuthIdentityMode, User } from "../api";
 import {
   getPasskeyCapabilities,
+  passkeyUsedHere,
   startConditionalPasskeyLogin,
   triggerButtonPasskeyLogin,
 } from "../passkeys";
-import { isClient } from "../platform";
+import { appUsedHere, isClient } from "../platform";
+import { AppSignIn } from "./AppSignIn";
 import { BrowserSignInButton } from "./ClientChrome";
 
 interface AuthViewProps {
@@ -171,6 +178,10 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
   // The app signs in through the browser first: passkeys and SSO only work on the hub's website.
   const appBrowserSignIn = isClient && initialized && mode === "login";
   const formHidden = appBrowserSignIn && !passwordOpen && !error;
+  // The website: the Ourchive app (the identity) first in a browser that has used it.
+  const webLogin = !isClient && initialized && mode === "login";
+  const [appFirst] = useState(appUsedHere);
+  const [otherOpen, setOtherOpen] = useState(passkeyUsedHere);
 
   return (
     <div className={isClient ? "auth-stage client-compact" : "auth-stage"}>
@@ -198,12 +209,23 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
               ? "Registration is invite-only. Enter your key to create an account."
               : appBrowserSignIn
                 ? "Sign in once and the app stays signed in to this hub."
-                : "Use your email or username and password to access shared nodes."}
+                : webLogin && appFirst
+                  ? "Your Ourchive identity signs you in. It's your key, kept in the app on this computer."
+                  : "Use your email or username and password to access shared nodes."}
         </p>
         {notice && (
           <div className="user-flyout-meta" role="status" style={{ marginBottom: 16 }}>
             {notice}
           </div>
+        )}
+
+        {webLogin && appFirst && (
+          <>
+            <AppSignIn primary onAuthenticated={onAuthenticated} />
+            <div className="or-divider" role="separator">
+              <span>or use this hub&apos;s password</span>
+            </div>
+          </>
         )}
 
         {appBrowserSignIn && (
@@ -411,7 +433,7 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
 
           <button
             type="submit"
-            className={appBrowserSignIn ? "btn" : "btn btn-primary"}
+            className={appBrowserSignIn || (webLogin && appFirst) ? "btn" : "btn btn-primary"}
             disabled={busy}
             style={{ height: 38, marginTop: 4 }}
           >
@@ -424,24 +446,49 @@ export function AuthView({ initialized, identityMode, onAuthenticated, notice }:
                   : "Sign in"}
           </button>
 
-          {initialized && mode === "login" && passkeysAvailable && (
-            <button
-              type="button"
-              className="btn"
-              style={{ height: 36, justifyContent: "center" }}
-              disabled={passkeyBusy || busy}
-              onClick={() => void handlePasskeySignIn()}
-            >
-              <Fingerprint size={14} strokeWidth={1.6} />
-              <span>{passkeyBusy ? "Waiting for passkey…" : "Sign in with passkey"}</span>
-            </button>
+          {webLogin && (
+            <details className="auth-other" open={otherOpen} onToggle={(e) => setOtherOpen(e.currentTarget.open)}>
+              <summary>Other ways to sign in</summary>
+              <div className="auth-other-body">
+                {!appFirst && <AppSignIn primary={false} onAuthenticated={onAuthenticated} />}
+                {passkeysAvailable && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ height: 36, justifyContent: "center" }}
+                    disabled={passkeyBusy || busy}
+                    onClick={() => void handlePasskeySignIn()}
+                  >
+                    <Fingerprint size={14} strokeWidth={1.6} />
+                    <span>{passkeyBusy ? "Waiting for passkey…" : "Sign in with passkey"}</span>
+                  </button>
+                )}
+                {oidcProviders.map((prov) => (
+                  <a
+                    key={prov.id}
+                    href={`/api/auth/oidc/${encodeURIComponent(prov.id)}/login`}
+                    className="btn"
+                    style={{ height: 36, justifyContent: "center", textDecoration: "none" }}
+                  >
+                    <Globe size={14} strokeWidth={1.6} />
+                    <span>Continue with {prov.name}</span>
+                  </a>
+                ))}
+                {passkeysAvailable && (
+                  <span className="field-hint">
+                    Passkeys are an optional way to sign in to this website. They&apos;re separate from your Ourchive
+                    identity.
+                  </span>
+                )}
+              </div>
+            </details>
           )}
 
-          {!isClient && initialized && oidcProviders.length > 0 && (
+          {!isClient && initialized && mode === "invite" && oidcProviders.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {oidcProviders.map((prov) => {
                 const href = `/api/auth/oidc/${encodeURIComponent(prov.id)}/login${
-                  mode === "invite" && inviteCode.trim() ? `?invite=${encodeURIComponent(inviteCode.trim())}` : ""
+                  inviteCode.trim() ? `?invite=${encodeURIComponent(inviteCode.trim())}` : ""
                 }`;
                 return (
                   <a

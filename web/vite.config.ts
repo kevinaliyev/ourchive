@@ -33,6 +33,11 @@ export default defineConfig(({ mode }) => ({
         // was connected to http://localhost:5173. Without ws, Vite drops the upgrade.
         ws: true,
       },
+      // The hub's landing for a browser the app signs in (website sign-in with the app).
+      "/auth/app": {
+        target: "http://localhost:8080",
+        changeOrigin: true,
+      },
     },
   },
 }));

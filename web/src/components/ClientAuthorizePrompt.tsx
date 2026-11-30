@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { Monitor } from "lucide-react";
 import { api, User } from "../api";
-import { PendingClientAuth, clearPendingClientAuth, hubHost } from "../platform";
+import { PendingClientAuth, clearPendingClientAuth, hubHost, rememberAppUsed } from "../platform";
 import { ModalDialog } from "./ModalDialog";
 
 export function ClientAuthorizePrompt({ user, pending, onDone }: { user: User; pending: PendingClientAuth; onDone: () => void }) {
@@ -27,6 +27,8 @@ export function ClientAuthorizePrompt({ user, pending, onDone }: { user: User; p
     try {
       const res = await api.authorizeClient(pending.challenge, pending.state);
       clearPendingClientAuth();
+      // This browser has used the app: its sign-in page offers the app first from now on.
+      rememberAppUsed();
       setSent(true);
       window.location.href = res.redirect_url;
     } catch (err) {

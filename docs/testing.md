@@ -30,6 +30,7 @@ Use `go test . ./internal/...` there instead.
 | Folder approval | `internal/agentcore/approved_test.go`, `internal/clientcore` | A hub can't share an unapproved folder; folders a config already shared are approved once on upgrade; subfolders of approved folders pass, look-alike siblings don't; approvals are per hub; `--allow-dir` counts as approval and still limits; unapproved folders get no health marker; `ourchive-agent approve` stops listing a folder once it's approved; the app's approve route needs the bridge header and an enrolled hub |
 | Removing a device from all hubs | `cmd/hub/remove_everywhere_e2e_test.go` | A server on two hubs (a different key on each) is found by name on both and removed from both; this app install never matches |
 | Phase 6/7 follow-ups | `cmd/hub/hardening_test.go`, `internal/agentcore/capplan_test.go` | Local paths only for the owner; the device-wide upload cap split across live hubs, a capped hub's spare share going to the others, and no device cap leaving each hub's own |
+| Website sign-in with the app | `cmd/hub/web_handoff_test.go`, `cmd/hub/web_signin_e2e_test.go`, `internal/clientcore` | The hub: a code only over a key session (not a password session, not a browser signed in with a code); the browser lands at `/?signed_in=app` with its own session and an earlier one ended; `no-store` and `no-referrer`; replay; a code inside its 60 s window works and one after it doesn't; at most five waiting; a link or redirect from a page (cross-site, same-site, same-origin) refused and the code burned; a disabled member, a revoked device, a device dropped from the list and an unlinked account refused, with revoking signing those browsers out. End to end, with the app's backend against a real hub: Open in your browser from the hub menu, a forwarded link refused, signing in with the key first when the app has no session, asking to unlock when locked, the website's `ourchive://signin` waiting for a click, declining, an unknown hub and an unlinked hub explained without opening anything, a non-hub address refused; without an identity the link is refused |
 | Disabling a member | `cmd/hub/disable_member_test.go` | You can't disable yourself; a disabled member's session stops, sign-in is refused, they can't act as admin, their invites stop; enabling restores sign-in |
 | Sign-in hardening | `internal/auth/sessions_test.go`, `cmd/hub/hardening_test.go`, `cmd/hub/link_hardening_e2e_test.go`, `internal/tunnel/handshake2_test.go`, `internal/agentcore/handshake_test.go` | Session tokens stored hashed and old ones re-stored; setup refused without the code; an hour-old session can't link the app, a fresh one can; members see and unlink their identity, which stops key sign-in and keeps the password session; handshake 2 accepted, refused when replayed or signed for another hub, distinct per attempt, and used only when the hub offers it |
 | Hardening | `internal/audit`, `cmd/hub/hardening_test.go`, `internal/tunnel/device_revoke_test.go` | Client addresses only from a trusted proxy, read from the right; same-site and cross-site API writes refused; thumbnails only as image types; a revoked device's live tunnel closed at once and its reconnect refused, a failing check only temporary (503) |
@@ -184,6 +185,21 @@ go build -o ourchive-agent.exe ./cmd/agent
 7. **Devices.** Contribution shows "Your devices on <hub>": this app (marked "this app", no Remove button) and "nas" as a Server, each with its fingerprint.
    - Remove "nas" and confirm. The running `ourchive-agent run` stops with "no longer accepts this server", and "nas" goes offline. Its folders are untouched.
    - With the identity locked, the card asks you to unlock instead of listing.
+
+### Website sign-in with the app
+
+Start the dev hub with `.\dev.ps1 -BuildWeb`, and use an app whose identity is linked to `http://localhost:8080`. If the app only knows `http://localhost:5173`, add `localhost:8080` too.
+
+1. **From the app.** In the hub menu, press the open-in-browser icon beside the hub. The default browser opens `http://localhost:8080` already signed in, with no password or passkey, and the address bar shows `/` (no `code=`).
+2. **From the website.** In a browser that has never used the app, open `http://localhost:8080` signed out. The sign-in page shows email and password first. **Other ways to sign in** holds **Sign in with the Ourchive app**, then passkeys and SSO if the hub has them.
+   - Press **Sign in with the Ourchive app**. The app comes forward and asks **Sign in to the website?**, naming the hub. Confirm it.
+   - The browser lands signed in, and the original tab goes on by itself within a couple of seconds.
+3. **App first afterwards.** Sign out in that browser. The sign-in page now shows **Sign in with the Ourchive app** first, then "or use this hub's password", then the form, then **Other ways to sign in**.
+4. **Another default browser.** Press the button in a browser that isn't the default. The default browser is signed in instead, and the waiting text says so.
+5. **No app.** With the app quit and its `ourchive://` registration removed (or on a computer without it), press the button. After about 3 seconds the page says "Don't have the app?" with the hub's download, if it hosts one.
+6. **Unknown or unlinked hub.** Remove the hub from the app, then press the button on the website. The app explains that it doesn't have the hub and opens nothing.
+7. **A forwarded link is refused.** In the app's log or with a breakpoint, copy an `/auth/app?code=…` link and put it in a page on another origin as a plain link. Clicking it lands on the sign-in page with "this sign-in link only works when the Ourchive app opens it". Opening a fresh link by pasting it into the address bar works.
+8. **Revoking signs the browser out.** As an admin, revoke the app's device for the member. The browser it signed in is signed out on its next request.
 
 ### Website sign-in and passkeys
 

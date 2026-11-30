@@ -213,7 +213,7 @@ func TestIdentityHealthPinsHub(t *testing.T) {
 	if err != nil || !identity.CheckHubID(res.HubID, pub) {
 		t.Fatalf("health hub_id %q doesn't match hub_pubkey %q", res.HubID, res.HubPubkey)
 	}
-	if res.APIVersion != 2 {
+	if res.APIVersion != clientAPIVersion {
 		t.Fatalf("api_version = %d", res.APIVersion)
 	}
 }

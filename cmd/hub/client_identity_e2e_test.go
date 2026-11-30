@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,9 +31,29 @@ import (
 	"github.com/ourchive/ourchive/internal/ipc"
 )
 
-type e2eShell struct{ saveTo string }
+type e2eShell struct {
+	saveTo string
 
-func (s *e2eShell) OpenExternal(string) error             { return nil }
+	mu     sync.Mutex
+	opened []string // links handed to the default browser
+}
+
+func (s *e2eShell) OpenExternal(link string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.opened = append(s.opened, link)
+	return nil
+}
+
+// takeOpened returns the links opened since the last call.
+func (s *e2eShell) takeOpened() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.opened
+	s.opened = nil
+	return out
+}
+
 func (s *e2eShell) SaveFileDialog(string) (string, error) { return s.saveTo, nil }
 func (s *e2eShell) Notify(string, string)                 {}
 func (s *e2eShell) ShowWindow()                           {}

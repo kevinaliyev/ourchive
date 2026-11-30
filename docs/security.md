@@ -22,7 +22,9 @@ Ourchive is built for private and semi-private groups pooling personal hardware.
 
 ## Authentication
 
-Ourchive supports three authentication methods that can be combined per account:
+Ourchive supports three website sign-in methods that can be combined per account, plus signing in
+with the Ourchive app (the identity), the main one for linked accounts (see "Website sign-in with
+the app" below). Passkeys are optional and separate from the identity:
 
 ### 1. Invite-Only Accounts + Argon2id
 - Open public signup is disabled. New accounts require a valid single-use or multi-use **Invite Key** issued by an authorized member.
@@ -93,6 +95,62 @@ Deleting a member still removes their account and everything tied to it on the h
   `/api/health` open the tunnel with the signature in headers (not the URL, so it stays out of
   proxy logs), over the hub ID, the node ID, a random nonce and the time. The hub accepts each
   signature once within its 90-second window. Older agents still use the query-string handshake.
+
+## Website sign-in with the app
+
+The Ourchive identity is the main way to sign in to a hub's website, with the app acting as the
+key. The identity is never a passkey and never reaches the website. The app holds a session on the
+hub that its device key opened.
+- **Getting a code.** Over that session, the app asks `POST /api/auth/web-handoff` for a one-time
+  code: 256 random bits, valid for 60 seconds, single use and stored as its SHA-256. At most 5 can
+  be outstanding per member.
+- **Using it.** The app opens `<hub>/auth/app?code=…` in the default browser. The hub redeems the
+  code, sets the normal session cookie and redirects to `/`, so the code leaves the address bar.
+  On the website, **Sign in with the Ourchive app** opens `ourchive://signin?hub=…`, and the app
+  asks for one click before it does the same.
+
+What protects it:
+- **Only key sessions mint codes.** A code is issued only over a session a device key opened. A
+  password, passkey or SSO session can't mint one, and neither can a browser session that was
+  itself opened with a code. So script injected into a hub page can't turn a browser's HttpOnly
+  cookie into a code that works elsewhere.
+- **Revocation counts at both ends.** Codes are refused for disabled members, revoked devices and
+  keys, and devices dropped from the device list, both when issued and when redeemed. The browser
+  session is tagged with the device, so revoking the device, dropping it from the list, unlinking,
+  moving or re-linking signs those browsers out too.
+- **Login CSRF is blocked.** The risk is someone sending you `/auth/app?code=<their code>`, which
+  would sign your browser in to *their* account. A code is redeemed only on a navigation the
+  browser started itself: `Sec-Fetch-Site: none`, which is what a URL opened by another program
+  gets. Any page's link or redirect, the hub's own included, is refused and burns the code.
+  Browsers that send no fetch metadata are accepted and stay exposed to this; current Chrome,
+  Edge, Firefox and Safari all send it.
+- **Links can't redirect the browser.** `ourchive://signin` only names which saved hub to use. The
+  app always opens that hub's saved address, never one from the link, and only for the identity's
+  own account there. A page that triggers it can at most get your own app, after your click, to
+  sign your own browser in to your own account.
+- **Leaks are short-lived.** `/auth/app` answers with `Cache-Control: no-store` and
+  `Referrer-Policy: no-referrer`. A code left in history is already spent. The issuing, the
+  sign-in and every refusal are audit-logged (`auth.web_handoff_*`).
+
+**Why the code isn't bound to the browser that pressed the button.** A PKCE-style verifier, as the
+app's own browser handoff uses, was considered and left out:
+- **It protects nothing here.** The code goes from the hub to the app and from the app to the
+  browser through the OS, never through a page.
+- **It would break the common case.** The app opens a new tab, and sessionStorage is per tab. The
+  default browser may also be a different browser from the one that pressed the button, with
+  different localStorage. Binding would turn "pressed in Firefox, default is Edge" into a failure,
+  where today Edge simply gets signed in. The page says this will happen.
+- **It wouldn't cover the attack that matters.** "Open in your browser" from the app has no
+  pressing browser at all. Login CSRF is the real threat for both ways, and the fetch-metadata
+  rule covers it for both.
+- **PKCE answers a different problem.** In the app's handoff, the code comes back through an
+  `ourchive://` link that any program can register for.
+
+A stolen app session could mint codes, but it gains nothing: it already is a session for that
+account.
+
+`GET /api/client/download` needs no session, so the sign-in page can offer the app to people who
+don't have it. The installers under `/downloads/` were already public.
 
 ## Cross-site requests
 

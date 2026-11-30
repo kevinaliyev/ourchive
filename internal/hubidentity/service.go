@@ -36,6 +36,8 @@ const (
 type Error struct {
 	Status int
 	Msg    string
+	// Code, when set, is a stable name for the failure that clients may act on.
+	Code string
 }
 
 func (e *Error) Error() string { return e.Msg }

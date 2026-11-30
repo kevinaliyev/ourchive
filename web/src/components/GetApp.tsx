@@ -31,7 +31,7 @@ export function assetFor(info: ClientDownloadInfo | null, os: DesktopOS): Client
   return info.assets.find((a) => a.os === os) ?? null;
 }
 
-function formatSize(bytes?: number): string {
+export function formatSize(bytes?: number): string {
   if (!bytes || bytes <= 0) return "";
   const mb = bytes / (1024 * 1024);
   return mb >= 10 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
@@ -64,7 +64,7 @@ type OpenState = "idle" | "opening" | "unsure";
  * Hand `href` (an ourchive:// link) to the browser and report whether the page lost focus, which is
  * what happens when an app takes over. Resolves false after `waitMs` if nothing did.
  */
-function openViaProtocol(href: string, waitMs = 1800): Promise<boolean> {
+export function openViaProtocol(href: string, waitMs = 1800): Promise<boolean> {
   return new Promise((resolve) => {
     let finished = false;
     const finish = (opened: boolean) => {

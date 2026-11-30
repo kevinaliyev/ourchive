@@ -137,8 +137,9 @@ func TestClientDownloadEndpoint(t *testing.T) {
 	}
 	cookie := makeSessionCookie(t, app.authSvc, user.ID)
 
-	if rec := doReq(t, h, http.MethodGet, "/api/client/download", nil, nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("anonymous: got %d, want 401", rec.Code)
+	// The sign-in page offers the app to people who aren't signed in yet.
+	if rec := doReq(t, h, http.MethodGet, "/api/client/download", nil, nil); rec.Code != http.StatusOK {
+		t.Fatalf("anonymous: got %d, want 200", rec.Code)
 	}
 
 	type response struct {

@@ -14,7 +14,16 @@ import {
   syncAcceptedCredentials,
   syncCurrentUserDetails,
 } from "../passkeys";
-import { formatVersion, hubOrigin, isClient, openExternal, sameVersion, useClientState } from "../platform";
+import {
+  activeClientHub,
+  clientBridge,
+  formatVersion,
+  hubOrigin,
+  isClient,
+  openExternal,
+  sameVersion,
+  useClientState,
+} from "../platform";
 import { ModalDialog } from "./ModalDialog";
 import { useFitToViewport } from "./useFitToViewport";
 
@@ -402,10 +411,27 @@ export function UserSettingsFlyout({
             )}
           </div>
 
+          <p className="field-hint" style={{ margin: 0 }}>
+            Optional. A passkey signs you in to this website only. It isn&apos;t your Ourchive identity, which stays in
+            the app and needs no passkey.
+          </p>
+
           {isClient && (
             <div className="user-flyout-meta" style={{ justifyContent: "space-between" }}>
               <span>Passkeys belong to the hub&apos;s website. Add or remove them there.</span>
-              <button type="button" className="btn btn-sm" onClick={() => openExternal(hubOrigin())}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  // Signed in already when the identity is linked; otherwise the plain address.
+                  const hub = activeClientHub();
+                  if (hub?.identity_linked) {
+                    clientBridge.openInBrowser(hub.id).catch(() => openExternal(hubOrigin()));
+                  } else {
+                    openExternal(hubOrigin());
+                  }
+                }}
+              >
                 Open in browser
               </button>
             </div>

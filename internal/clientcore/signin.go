@@ -102,6 +102,8 @@ func (c *Core) BeginBrowserSignIn(hubID string) error {
 //	ourchive://auth?code=…&state=…        completes a browser sign-in
 //	ourchive://enroll?hub=…&token=…       asks the user to confirm contributing this machine
 //	ourchive://join?hub=…&invite=…        fills in the join prompt for the user to confirm
+//	ourchive://open?hub=…                 switches to that hub, or suggests it in Add hub
+//	ourchive://signin?hub=…               asks the user to sign their browser in to that saved hub
 //
 // Anything else is rejected. Deep links come from outside the app (any web page can trigger one),
 // so neither kind acts without something only this app holds (the PKCE verifier) or an explicit
@@ -132,6 +134,16 @@ func (c *Core) HandleDeepLink(raw string) error {
 		// brings the window forward and switches to that hub if it's saved, or pre-fills Add hub
 		// for the user to confirm. It never adds a hub, signs in or enrolls anything.
 		c.openHub(q.Get("hub"))
+		c.shell.ShowWindow()
+		return nil
+	case "signin":
+		// The website's "Sign in with the Ourchive app" button: ourchive://signin?hub=<the page's
+		// address>. The app asks for a click, then signs the default browser in to that saved hub
+		// with the identity (OpenInBrowser). The link only names the hub; it can't choose where
+		// the browser goes or whose account it gets.
+		if err := c.queueWebSignIn(q.Get("hub")); err != nil {
+			return err
+		}
 		c.shell.ShowWindow()
 		return nil
 	default:

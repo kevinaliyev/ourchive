@@ -1144,6 +1144,24 @@ input[type="checkbox"][switch]:focus-visible {
   color: var(--status-offline);
 }
 
+/* "Open in your browser" beside a hub the identity is linked to. */
+.hub-icon-btn {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.hub-icon-btn:hover {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
 .agent-status-list {
   display: flex;
   flex-direction: column;
@@ -3004,4 +3022,38 @@ input[type="checkbox"][switch]:focus-visible {
   content: "";
   flex: 1;
   border-top: 1px solid var(--border-hairline);
+}
+
+/* Website sign-in: "Sign in with the Ourchive app", and "Other ways to sign in" under the form. */
+.app-signin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.app-signin > .btn {
+  height: 38px;
+  justify-content: center;
+}
+
+.app-signin .field-hint {
+  margin: 0;
+}
+
+.auth-other > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: var(--sp-1) 0;
+}
+
+.auth-other-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.auth-other-body .app-signin > .btn {
+  height: 36px;
 }

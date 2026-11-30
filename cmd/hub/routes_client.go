@@ -17,7 +17,8 @@ import (
 // the web UI, can tell when it is talking to a hub it does not understand. Bump it only for
 // breaking API changes, together with clientcore.APIVersion (the app requires an exact match).
 // 2: hub identity (hub_id/hub_pubkey in /api/health, /api/identity/*).
-const clientAPIVersion = 2
+// 3: website sign-in with the app (POST /api/auth/web-handoff, GET /auth/app).
+const clientAPIVersion = 3
 
 // clientAuthScheme is the URL scheme the desktop client registers with the OS.
 const clientAuthScheme = "ourchive"
@@ -44,11 +45,12 @@ func (h *hubApp) registerClientRoutes(appMux *http.ServeMux) {
 
 	// Where to download the desktop app: the newest client release of the configured GitHub
 	// repository, else installers placed in this hub's dist directory. The website uses it for the
-	// "Get the app" buttons; it never needs to know which source answered.
-	appMux.HandleFunc("GET /api/client/download", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+	// "Get the app" buttons; it never needs to know which source answered. It needs no session: the
+	// sign-in page offers the app too, and the installers under /downloads/ are public anyway.
+	appMux.HandleFunc("GET /api/client/download", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, max-age=60")
 		writeJSON(w, http.StatusOK, h.clientDist.Resolve(r.Context()))
-	}))
+	})
 
 	appMux.HandleFunc("POST /api/auth/client/authorize", authSvc.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

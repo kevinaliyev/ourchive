@@ -7,7 +7,7 @@
  * build never renders these components.
  */
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Globe, KeyRound, Link2, Monitor, Plus, RefreshCw, X } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Globe, KeyRound, Link2, Monitor, Plus, RefreshCw, X } from "lucide-react";
 import { api, NodeView } from "../api";
 import {
   AgentHubStatus,
@@ -56,8 +56,81 @@ export function ClientRoot({ renderApp }: { renderApp: (key: string) => ReactNod
     <>
       {hub ? renderApp(`${hub.id}:${signInEpoch}`) : <ClientWelcome />}
       <EnrollmentPrompt state={st} />
+      <WebSignInPrompt state={st} />
       <IdentityLayer />
     </>
+  );
+}
+
+// ---- ourchive://signin confirmation (the website's "Sign in with the Ourchive app") ----
+
+function WebSignInPrompt({ state }: { state: ClientState }) {
+  const pending = state.pending_web_sign_in;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const key = pending ? pending.received_at : "";
+  useEffect(() => setError(null), [key]);
+
+  async function answer(accept: boolean) {
+    setError(null);
+    setBusy(true);
+    try {
+      await clientBridge.answerWebSignIn(accept);
+    } catch (err) {
+      setError(errorText(err, "Couldn't sign your browser in"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const host = pending ? pending.hub_url.replace(/^https?:\/\//, "") : "";
+  const open = Boolean(pending) || error !== null;
+  return (
+    <ModalDialog
+      open={open}
+      title={pending?.problem ? "Can't sign your browser in" : "Sign in to the website?"}
+      onClose={() => (pending ? void answer(false) : setError(null))}
+    >
+      <div className="form-stack">
+        {pending?.problem ? (
+          <p className="page-sub" style={{ marginTop: 0 }}>
+            {pending.problem}
+          </p>
+        ) : pending ? (
+          <>
+            <p className="page-sub" style={{ marginTop: 0 }}>
+              <strong className="mono">{host}</strong> asked this app to sign your browser in to{" "}
+              {pending.hub_name ?? host}. Your identity signs you in: the app opens the site in your default browser,
+              already signed in, with no password.
+            </p>
+            <p className="page-sub" style={{ marginTop: 0 }}>
+              Continue only if you just pressed &quot;Sign in with the Ourchive app&quot; on that site.
+            </p>
+          </>
+        ) : null}
+        {error && (
+          <div className="alert-error" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="modal-actions">
+          {pending?.problem || !pending ? (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (pending ? void answer(false) : setError(null))}>
+              Close
+            </button>
+          ) : (
+            <>
+              <button type="button" className="btn" disabled={busy} onClick={() => void answer(false)}>
+                Not now
+              </button>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void answer(true)}>
+                {busy ? "Opening your browser…" : "Sign in in my browser"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </ModalDialog>
   );
 }
 
@@ -69,6 +142,7 @@ export function HubSwitcher() {
   const [adding, setAdding] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   useFitToViewport(menuRef, open && !!st, "left");
@@ -106,6 +180,7 @@ export function HubSwitcher() {
 
   async function run(id: string, fn: () => Promise<unknown>) {
     setError(null);
+    setNotice(null);
     setBusyId(id);
     try {
       await fn();
@@ -163,6 +238,23 @@ export function HubSwitcher() {
                   <span>Link</span>
                 </button>
               )}
+              {h.identity_linked && (h.signed_in || st.identity?.state === "unlocked") && (
+                <button
+                  type="button"
+                  className="hub-icon-btn"
+                  title={`Open ${h.name} in your browser, signed in with your identity`}
+                  aria-label={`Open ${h.name} in your browser`}
+                  disabled={busyId !== null}
+                  onClick={() =>
+                    void run(h.id, async () => {
+                      await clientBridge.openInBrowser(h.id);
+                      setNotice(`Opened ${h.url.replace(/^https?:\/\//, "")} in your browser, signed in.`);
+                    })
+                  }
+                >
+                  <ExternalLink size={12} />
+                </button>
+              )}
               <button
                 type="button"
                 className="hub-remove-btn"
@@ -181,6 +273,11 @@ export function HubSwitcher() {
           {error && (
             <div className="alert-error" role="alert">
               {error}
+            </div>
+          )}
+          {notice && (
+            <div className="field-hint" role="status">
+              {notice}
             </div>
           )}
           <div className="hub-switcher-actions">

@@ -156,6 +156,42 @@ The code is burned on the first exchange attempt, and it is useless without the 
 never leaves the app. Another program that registers `ourchive://` and intercepts the link gets
 nothing.
 
+### Signing in to the website with the app
+
+It also works the other way round: the app signs a browser in to a hub's website with your
+identity, so the website needs no password or passkey. Your identity is your key, kept in the app.
+The recovery phrase is only for restoring the identity. Passkeys are an optional website sign-in
+and have nothing to do with it. This works on any hub the identity is linked to.
+
+- **From the app.** In the hub menu, the icon beside a linked hub is **Open <hub> in your browser**.
+  The account menu's "Open in browser" does the same.
+- **From the website.** On the sign-in page, press **Sign in with the Ourchive app**. The page opens
+  `ourchive://signin?hub=<its address>`, and the app asks **Sign in to the website?** One click
+  does the rest. If the app doesn't have that hub, or the identity isn't linked there, the prompt
+  says so and does nothing.
+
+Either way, the steps are:
+
+1. Over the session its key opened, the app asks the hub for a one-time code
+   (`POST /api/auth/web-handoff`). The code lasts 60 seconds, works once and is stored hashed. If
+   the session has expired or wasn't opened with the key, the app signs in with the key first,
+   which needs the identity unlocked.
+2. The app opens `<the saved hub address>/auth/app?code=…` in the default browser.
+3. The hub sets the browser's session cookie and redirects to `/`, so the code leaves the address
+   bar. The page remembers that this browser has used the app. From then on its sign-in page
+   offers the app first, then email and password, then **Other ways to sign in**.
+
+On the website side:
+- If the default browser isn't the one where you pressed the button, the default browser gets
+  signed in instead, and the page says so.
+- When it is the same browser, the original tab notices the new session and goes on by itself.
+- If the app doesn't take focus within a few seconds, the page offers **Don't have the app? Get
+  it**, with the hub's download.
+
+The code is refused unless the browser opened it itself, so a link from someone else can't sign
+you in to their account. Revoking the device later signs those browsers out. `docs/security.md`
+has the reasoning.
+
 ---
 
 ## Contributing from the app
@@ -200,6 +236,9 @@ Two limits come from the browser, not from Ourchive: a web page can't tell wheth
 installed (it only guesses from whether the page lost focus), and it can't run a downloaded file, so
 the user runs the installer themselves. Unsigned builds also trigger SmartScreen on Windows and
 Gatekeeper on macOS until the installers are code-signed.
+
+The sign-in page offers the app too, under **Sign in with the Ourchive app**, when the app doesn't
+take focus. So `GET /api/client/download`, which lists the installers, needs no session.
 
 The hub offers installers from the first of these that has any:
 

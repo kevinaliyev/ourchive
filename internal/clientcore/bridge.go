@@ -135,6 +135,30 @@ func (c *Core) bridgeMux() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
+	// "Open in your browser": sign the default browser in to this hub with the identity.
+	mux.HandleFunc("POST /_client/hubs/{id}/open-in-browser", c.mutating(func(w http.ResponseWriter, r *http.Request) {
+		if err := c.OpenInBrowser(r.Context(), r.PathValue("id")); err != nil {
+			writeJSONError(w, webSignInStatus(err), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	// The answer to the website's "Sign in with the Ourchive app" (ourchive://signin).
+	mux.HandleFunc("POST /_client/web-sign-in", c.mutating(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Accept bool `json:"accept"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if err := c.answerWebSignIn(r.Context(), req.Accept); err != nil {
+			writeJSONError(w, webSignInStatus(err), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
 	mux.HandleFunc("POST /_client/open-external", c.mutating(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			URL string `json:"url"`

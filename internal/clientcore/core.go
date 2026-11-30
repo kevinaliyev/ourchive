@@ -39,7 +39,8 @@ import (
 )
 
 // APIVersion is the hub API version this client understands (see /api/health api_version).
-const APIVersion = 2
+// 3: website sign-in with the app (POST /api/auth/web-handoff, GET /auth/app).
+const APIVersion = 3
 
 // Shell is implemented by the native host.
 type Shell interface {
@@ -147,6 +148,7 @@ type Core struct {
 	signInState *SignInStatus
 	enrollment  *pendingEnrollment
 	suggestion  *hubSuggestion
+	webSignIn   *pendingWebSignIn
 	downloads   []*Download
 
 	ident          *clientidentity.Manager
@@ -216,6 +218,8 @@ type State struct {
 	PendingEnrollment *PendingEnrollmentView  `json:"pending_enrollment,omitempty"`
 	// SuggestedHub is an address from the website's "Open Ourchive app" button for Add hub.
 	SuggestedHub *SuggestedHubView `json:"suggested_hub,omitempty"`
+	// PendingWebSignIn is the website's "Sign in with the Ourchive app" request, waiting for a click.
+	PendingWebSignIn *PendingWebSignInView `json:"pending_web_sign_in,omitempty"`
 	Downloads    []Download        `json:"downloads"`
 	// Identity is nil when this build has identities turned off.
 	Identity    *IdentityView    `json:"identity,omitempty"`
@@ -481,6 +485,7 @@ func (c *Core) Snapshot() State {
 		st.PendingEnrollment = &PendingEnrollmentView{HubURL: c.enrollment.HubURL, HubSaved: saved, ReceivedAt: c.enrollment.ReceivedAt}
 	}
 	st.SuggestedHub = c.suggestionViewLocked(time.Now())
+	st.PendingWebSignIn = c.webSignInViewLocked(time.Now())
 	for _, d := range c.downloads {
 		st.Downloads = append(st.Downloads, *d)
 	}

@@ -154,6 +154,11 @@ export interface ClientState {
   identity?: ClientIdentity;
   /** An invite waiting in the join prompt (from an ourchive://join link or a paste). */
   pending_join?: { hub_url: string; received_at: string };
+  /**
+   * The website's "Sign in with the Ourchive app" (ourchive://signin), waiting for a click. With
+   * `problem` set the app can't do it (hub not saved, identity not linked) and only says why.
+   */
+  pending_web_sign_in?: { hub_id?: string; hub_url: string; hub_name?: string; problem?: string; received_at: string };
 }
 
 let clientState: ClientState | null = null;
@@ -270,6 +275,10 @@ export const clientBridge = {
   removeDeviceEverywhere: (name: string, kind: string, pubkeys: string[]) =>
     post<{ removed: number; failed: Record<string, string> }>("/_client/devices/remove-everywhere", { name, kind, pubkeys }),
   identitySignIn: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/identity-sign-in`),
+  /** Opens the hub in the default browser, already signed in with the identity. */
+  openInBrowser: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/open-in-browser`),
+  /** The answer to the website's "Sign in with the Ourchive app". */
+  answerWebSignIn: (accept: boolean) => post<{ ok: boolean }>("/_client/web-sign-in", { accept }),
   /** Approve a folder a hub asked this computer to share (hubs can only ask). */
   approveFolder: (hubUrl: string, path: string) => post<{ ok: boolean }>("/_client/agent/approve-folder", { hub_url: hubUrl, path }),
   saveBlob: (blob: Blob, filename: string) =>
@@ -334,10 +343,14 @@ export function openExternal(url: string): void {
 /**
  * Must be awaited before the first render. In the client build it loads the initial state,
  * subscribes to changes, and routes downloads and external links to the OS (a webview would
- * otherwise navigate away from the app, or silently drop the file).
+ * otherwise navigate away from the app, or silently drop the file). In the web build it only
+ * notes a landing from the app's browser sign-in (captureAppSignInLanding).
  */
 export async function initPlatform(): Promise<void> {
-  if (!isClient) return;
+  if (!isClient) {
+    captureAppSignInLanding();
+    return;
+  }
   try {
     setClientState(await bridge<ClientState>("/_client/state"));
   } catch (err) {
@@ -444,6 +457,53 @@ export function clearPendingClientAuth(): void {
   try {
     sessionStorage.removeItem(CLIENT_AUTH_KEY);
   } catch {}
+}
+
+// ---- Web build: signing in with the Ourchive app ----
+
+// Set once this browser has used the app with this hub: it landed signed in by the app, or it
+// approved the app's own browser sign-in. The sign-in page then offers the app first.
+const APP_USED_KEY = "ourchive-app-used";
+
+export function appUsedHere(): boolean {
+  try {
+    return localStorage.getItem(APP_USED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function rememberAppUsed(): void {
+  try {
+    localStorage.setItem(APP_USED_KEY, "1");
+  } catch {}
+}
+
+/**
+ * The hub sends a browser the app signed in to `/?signed_in=app` (the one-time code is already
+ * gone from the address). Remember that this browser has used the app, and tidy the address bar.
+ */
+export function captureAppSignInLanding(): boolean {
+  if (isClient || typeof window === "undefined") return false;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("signed_in") !== "app") return false;
+    url.searchParams.delete("signed_in");
+    window.history.replaceState({}, "", url.toString());
+    rememberAppUsed();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Link for the website's "Sign in with the Ourchive app" button. It only names this hub: the app
+ * asks for a click, then opens the hub's saved address in the default browser, signed in with the
+ * identity.
+ */
+export function appSignInLink(): string {
+  return `ourchive://signin?${new URLSearchParams({ hub: hubOrigin() }).toString()}`;
 }
 
 /**

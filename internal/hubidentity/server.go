@@ -89,30 +89,36 @@ var ErrDeviceInactive = errors.New("device revoked")
 // active, and listed in the owner's latest device list. The tunnel checks it for machines that
 // belong to a paired server.
 func (s *Service) DeviceActive(ctx context.Context, deviceID string) error {
+	_, err := s.activeDeviceOwner(ctx, deviceID)
+	return err
+}
+
+// activeDeviceOwner is DeviceActive that also returns the device's owner.
+func (s *Service) activeDeviceOwner(ctx context.Context, deviceID string) (string, error) {
 	var userID, keyID string
 	var pub []byte
 	var revoked sql.NullString
 	err := s.store.DB.QueryRowContext(ctx, `SELECT user_id, account_key_id, pubkey, revoked_at FROM devices WHERE id = ?`, deviceID).
 		Scan(&userID, &keyID, &pub, &revoked)
 	if errors.Is(err, sql.ErrNoRows) || revoked.Valid {
-		return ErrDeviceInactive
+		return "", ErrDeviceInactive
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	var keyRevoked sql.NullString
 	if err := s.store.DB.QueryRowContext(ctx, `SELECT revoked_at FROM account_keys WHERE id = ?`, keyID).Scan(&keyRevoked); err != nil || keyRevoked.Valid {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return "", err
 		}
-		return ErrDeviceInactive
+		return "", ErrDeviceInactive
 	}
 	roster, err := s.latestRoster(ctx, s.store.DB, userID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if roster == nil || !roster.r.Contains(ed25519.PublicKey(pub)) {
-		return ErrDeviceInactive
+		return "", ErrDeviceInactive
 	}
-	return nil
+	return userID, nil
 }

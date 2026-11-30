@@ -564,6 +564,21 @@ func TestOpenLinkOnlyShowsTheWindow(t *testing.T) {
 	}
 }
 
+// ourchive://signin needs an identity; without one the link is refused and the browser isn't
+// opened. With an identity it only waits for a click (cmd/hub/web_signin_e2e_test.go).
+func TestSignInLinkNeedsAnIdentity(t *testing.T) {
+	h := newHarness(t, false)
+	if err := h.core.HandleDeepLink("ourchive://signin?hub=https%3A%2F%2Fhub.example"); err == nil {
+		t.Fatal("a signin link worked in a build without identities")
+	}
+	h.shell.mu.Lock()
+	opened := len(h.shell.opened)
+	h.shell.mu.Unlock()
+	if opened != 0 || h.core.Snapshot().PendingWebSignIn != nil {
+		t.Fatal("a signin link must not open anything by itself")
+	}
+}
+
 func TestEnrollmentLinkNeedsConfirmation(t *testing.T) {
 	hub := newFakeHub(t, APIVersion)
 	h := newHarness(t, true)
