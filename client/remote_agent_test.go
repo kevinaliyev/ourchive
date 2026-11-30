@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,15 +111,26 @@ func TestRemoteAgentFollowsTheService(t *testing.T) {
 	e.board.Update("https://a.example", func(h *agentstatus.HubStatus) { h.State = agentstatus.StateConnected })
 	stop := serve(t, socket, e, hubs)
 
-	spawned := 0
-	spawnService = func() error { spawned++; return nil }
+	// The window's reconnect loop calls spawnService from its own goroutine. The test starts the
+	// stand-in again only once it's asked to, so a reconnect can't find it already back and
+	// skip the spawn.
+	var spawned atomic.Int32
+	spawnAsked := make(chan struct{}, 1)
+	spawnService = func() error {
+		spawned.Add(1)
+		select {
+		case spawnAsked <- struct{}{}:
+		default:
+		}
+		return nil
+	}
 	t.Cleanup(func() { spawnService = func() error { return nil } })
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, hello, err := connectService(ctx, socket)
-	if err != nil || hello.Service != "stand-in" || spawned != 0 {
-		t.Fatalf("connectService: %v %+v spawned=%d", err, hello, spawned)
+	if err != nil || hello.Service != "stand-in" || spawned.Load() != 0 {
+		t.Fatalf("connectService: %v %+v spawned=%d", err, hello, spawned.Load())
 	}
 	a := newRemoteAgent(c, hello, socket)
 	a.start()
@@ -140,15 +152,17 @@ func TestRemoteAgentFollowsTheService(t *testing.T) {
 		t.Fatal("Retry")
 	}
 
-	// The service goes away and comes back: the window reconnects and catches up.
+	// The service goes away: the window starts it again, reconnects and catches up.
 	stop()
 	e.board.Update("https://d.example", func(h *agentstatus.HubStatus) { h.State = agentstatus.StateConnected })
+	select {
+	case <-spawnAsked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a vanished service wasn't restarted")
+	}
 	stop = serve(t, socket, e, hubs)
 	defer stop()
 	waitFor(t, "a reconnect", func() bool { return len(a.Status()) == 2 })
-	if spawned == 0 {
-		t.Fatal("a vanished service wasn't restarted")
-	}
 }
 
 // shortDir is a temporary folder with a short path: AF_UNIX socket paths are limited.
