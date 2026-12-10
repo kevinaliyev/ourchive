@@ -225,6 +225,29 @@ func (c *Core) bridgeMux() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": c.RetryAgent(req.HubURL)})
 	}))
 
+	mux.HandleFunc("POST /_client/agent/remove", c.mutating(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			HubURL string `json:"hub_url"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if strings.TrimSpace(req.HubURL) == "" {
+			writeJSONError(w, http.StatusBadRequest, "hub_url is required")
+			return
+		}
+		if c.opts.Agent == nil {
+			writeJSONError(w, http.StatusNotImplemented, "this build does not run a contributor agent")
+			return
+		}
+		if err := c.opts.Agent.ForgetHub(req.HubURL); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		c.changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
 	// Approve a folder a hub asked this computer to share. Only the app's own UI can call this
 	// (bridge header, same origin); the UI shows the full local path before asking.
 	mux.HandleFunc("POST /_client/agent/approve-folder", c.mutating(func(w http.ResponseWriter, r *http.Request) {

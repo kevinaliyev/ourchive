@@ -263,15 +263,26 @@ export function HubSwitcher() {
                 aria-label={`Remove hub ${h.name}`}
                 disabled={busyId !== null}
                 onClick={async () => {
+                  const hasAgent = st.agent.some((a) => a.hub_url === h.url);
                   if (
-                    !(await askConfirm(`Remove ${h.name} from this app? You can add it again later.`, {
-                      title: "Remove hub",
-                      confirmLabel: "Remove",
-                      danger: true,
-                    }))
+                    !(await askConfirm(
+                      hasAgent
+                        ? `Remove ${h.name} from this app and stop this computer from contributing to it? None of your folders or files on disk will be deleted.`
+                        : `Remove ${h.name} from this app? You can add it again later.`,
+                      {
+                        title: "Remove hub",
+                        confirmLabel: "Remove",
+                        danger: true,
+                      }
+                    ))
                   )
                     return;
-                  void run(h.id, () => clientBridge.removeHub(h.id));
+                  void run(h.id, async () => {
+                    await clientBridge.removeHub(h.id);
+                    if (hasAgent) {
+                      await clientBridge.removeAgentHub(h.url);
+                    }
+                  });
                 }}
               >
                 <X size={11} />
@@ -860,7 +871,7 @@ function ThisComputerStatus({ nodes, onEnrolled }: { nodes: NodeView[]; onEnroll
             </span>
           </span>
           {status.state !== "connected" && !formOpen && (
-            <span style={{ display: "flex", gap: 8, flex: "none" }}>
+            <span style={{ display: "flex", gap: 8, flex: "none", flexWrap: "wrap" }}>
               {status.rejected && (
                 <button type="button" className="btn btn-sm btn-primary" onClick={openForm}>
                   {status.rejected === "key_mismatch" ? "Reconnect this computer" : "Connect again"}
@@ -878,6 +889,13 @@ function ThisComputerStatus({ nodes, onEnrolled }: { nodes: NodeView[]; onEnroll
                   <span>{connecting ? "Connecting…" : "Retry now"}</span>
                 </button>
               )}
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => void confirmAndRemoveAgentHub(status.hub_url, host)}
+              >
+                Remove hub
+              </button>
             </span>
           )}
         </div>
@@ -1280,20 +1298,43 @@ export function useClientStickyMessages(onGoToContribution?: () => void): Sticky
           : "Its shared folders are offline. Connect it again to keep sharing; nothing on this computer was deleted.",
         dismissible: true,
         ...(onGoToContribution ? { actionLabel: moved ? "Reconnect" : "Connect again", onAction: onGoToContribution } : {}),
+        secondaryActionLabel: "Remove hub",
+        secondaryActionDanger: true,
+        onSecondaryAction: () => void confirmAndRemoveAgentHub(r.hub_url, hubName),
       });
     }
-    const failed = st.agent.filter((a) => a.state === "failed" && !a.rejected);
-    if (failed.length > 0) {
+    for (const f of st.agent.filter((a) => a.state === "failed" && !a.rejected)) {
+      const host = st.hubs.find((h) => h.url === f.hub_url)?.name || f.hub_url.replace(/^https?:\/\//, "");
       out.push({
-        id: "client-agent-failed",
+        id: `client-agent-failed-${f.hub_url}`,
         kind: "error",
         title: "This computer stopped contributing",
-        body: `Couldn't reach ${failed.map((f) => f.hub_url.replace(/^https?:\/\//, "")).join(", ")} after repeated attempts.`,
+        body: `Couldn't reach ${host} after repeated attempts.`,
         dismissible: false,
         actionLabel: "Retry",
-        onAction: () => void clientBridge.retryAgent(""),
+        onAction: () => void clientBridge.retryAgent(f.hub_url),
+        secondaryActionLabel: "Remove hub",
+        secondaryActionDanger: true,
+        onSecondaryAction: () => void confirmAndRemoveAgentHub(f.hub_url, host),
       });
     }
     return out;
   }, [st, onGoToContribution]);
+}
+
+async function confirmAndRemoveAgentHub(hubURL: string, label: string): Promise<void> {
+  const ok = await askConfirm(
+    `Stop this computer from connecting to ${label}? Its local hub configuration will be removed from the agent; none of your folders or files on disk will be deleted.`,
+    {
+      title: "Remove hub from agent",
+      confirmLabel: "Remove hub",
+      danger: true,
+    }
+  );
+  if (!ok) return;
+  try {
+    await clientBridge.removeAgentHub(hubURL);
+  } catch {
+    // State updates via long-poll; errors are surfaced if the hub remains.
+  }
 }

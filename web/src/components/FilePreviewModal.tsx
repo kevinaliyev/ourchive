@@ -19,6 +19,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { api, FileEntry, formatBytes } from "../api";
+import { copyText as copyToClipboard } from "../platform";
 
 export interface PreviewTarget {
   nodeId: string;
@@ -236,11 +237,10 @@ export function FilePreviewModal({
                   type="button"
                   className="btn btn-sm"
                   onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(existingShareUrl);
+                    if (await copyToClipboard(existingShareUrl)) {
                       setCopiedShare(true);
                       setTimeout(() => setCopiedShare(false), 1800);
-                    } catch {}
+                    }
                   }}
                 >
                   {copiedShare ? <Check size={13} /> : <Link2 size={13} strokeWidth={1.6} />}

@@ -33,6 +33,7 @@ type Engine interface {
 	Retry(hubURL string) bool
 	RetryAll()
 	AddHub(configPath string) error
+	ForgetHub(hubURL string) error
 }
 
 // HealthEngine is the host-health part of agentcore.Runner (design §11). An Engine that has it
@@ -71,6 +72,18 @@ func Register(s *ipc.Server, e Engine, opts ...Options) {
 		}
 		if err := e.AddHub(req.ConfigPath); err != nil {
 			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	})
+	s.Handle("remove-hub", func(_ context.Context, _ *ipc.Conn, params json.RawMessage) (any, error) {
+		var req struct {
+			HubURL string `json:"hub_url"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil || strings.TrimSpace(req.HubURL) == "" {
+			return nil, &ipc.Error{Code: ipc.CodeBadRequest, Message: "params must be {\"hub_url\": \"…\"}"}
+		}
+		if err := e.ForgetHub(req.HubURL); err != nil {
+			return nil, &ipc.Error{Code: ipc.CodeFailed, Message: err.Error()}
 		}
 		return map[string]bool{"ok": true}, nil
 	})

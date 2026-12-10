@@ -298,6 +298,40 @@ export function HostHealthView() {
                 <RefreshCw size={13} strokeWidth={1.6} />
                 <span>Check files now</span>
               </button>
+              <button
+                type="button"
+                className={`btn btn-sm${hub.connected ? "" : " btn-danger"}`}
+                disabled={busy === `${hub.hub_url}|remove-hub`}
+                onClick={async () => {
+                  const label = hubName(hub.hub_url);
+                  if (
+                    !(await askConfirm(
+                      `Stop this computer from connecting to ${label}? Its local hub configuration will be removed from the agent; none of your folders or files on disk will be deleted.`,
+                      {
+                        title: "Remove hub from agent",
+                        confirmLabel: "Remove hub",
+                        danger: true,
+                      }
+                    ))
+                  ) {
+                    return;
+                  }
+                  setBusy(`${hub.hub_url}|remove-hub`);
+                  setError("");
+                  setNotice("");
+                  try {
+                    await clientBridge.removeAgentHub(hub.hub_url);
+                    setNotice(`Removed ${label} from this computer's agent.`);
+                    await load();
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : "Could not remove hub");
+                  } finally {
+                    setBusy("");
+                  }
+                }}
+              >
+                <span>Remove hub</span>
+              </button>
             </div>
           </div>
 

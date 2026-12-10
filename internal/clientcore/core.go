@@ -62,6 +62,7 @@ type Agent interface {
 	Subscribe() (<-chan []agentstatus.HubStatus, func())
 	Retry(hubURL string) bool
 	AddHub(configPath string) error
+	ForgetHub(hubURL string) error
 }
 
 // EnrollRequest is what the client needs to enroll this machine with a hub.

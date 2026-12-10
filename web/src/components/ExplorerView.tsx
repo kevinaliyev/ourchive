@@ -4,6 +4,7 @@
  * WebRTC P2P downloads, local reveal on own host, drag-and-drop uploads, and dual-consent mirroring.
  */
 import { DragEvent, FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { copyText } from "../platform";
 import {
   ArrowLeft,
   Check,
@@ -1748,11 +1749,10 @@ export function ExplorerView({
                   type="button"
                   className="btn"
                   onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(inspectedShare.url);
+                    if (await copyText(inspectedShare.url)) {
                       setCopiedInspectedLink(true);
                       setTimeout(() => setCopiedInspectedLink(false), 1800);
-                    } catch {}
+                    }
                   }}
                 >
                   {copiedInspectedLink ? <Check size={14} /> : <Link2 size={14} strokeWidth={1.6} />}

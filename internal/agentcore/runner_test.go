@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -166,6 +167,22 @@ func TestRunnerAddAndRemoveHubWhileRunning(t *testing.T) {
 	}
 	if len(r.Status()) != 0 {
 		t.Fatalf("expected removed hub to leave the board, got %+v", r.Status())
+	}
+
+	// ForgetHub disconnects the hub, clears its status, and removes the config file from disk.
+	cfgPath := writeTestConfig(t, dir, hub)
+	if err := r.AddHub(cfgPath); err != nil {
+		t.Fatalf("AddHub for ForgetHub: %v", err)
+	}
+	waitForState(t, r, hub, agentstatus.StateConnected)
+	if err := r.ForgetHub(hub); err != nil {
+		t.Fatalf("ForgetHub: %v", err)
+	}
+	if len(r.Status()) != 0 {
+		t.Fatalf("expected forgotten hub to leave the board, got %+v", r.Status())
+	}
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Fatalf("expected ForgetHub to delete %s, stat err=%v", cfgPath, err)
 	}
 }
 

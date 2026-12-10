@@ -100,6 +100,7 @@ func (h *hubApp) registerShareRoutes(appMux *http.ServeMux) {
 			Metadata:   map[string]any{"title": link.Title, "rel_path": link.RelPath},
 			IPAddress:  audit.ClientIP(r),
 		})
+		eventBus.Publish("shares.updated", map[string]any{"slug": link.Slug})
 		writeJSON(w, http.StatusCreated, map[string]any{"share": link})
 	}))
 
@@ -128,6 +129,7 @@ func (h *hubApp) registerShareRoutes(appMux *http.ServeMux) {
 			TargetID:   slug,
 			IPAddress:  audit.ClientIP(r),
 		})
+		eventBus.Publish("shares.updated", map[string]any{"slug": slug})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}))
 

@@ -6,6 +6,7 @@
  * mount via egress-safe P2P and opens CreateShareModal.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { copyText } from "../platform";
 import {
   Archive,
   Check,
@@ -97,11 +98,10 @@ export function SharesView({
   }, [ownWritableMounts, selectedDestKey]);
 
   async function copyLink(link: ShareLink) {
-    try {
-      await navigator.clipboard.writeText(link.url);
+    if (await copyText(link.url)) {
       setCopiedSlug(link.slug);
       setTimeout(() => setCopiedSlug(null), 1800);
-    } catch {}
+    }
   }
 
   async function handleRevoke(link: ShareLink) {

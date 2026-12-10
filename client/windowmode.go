@@ -99,10 +99,11 @@ func (c *windowController) apply(mode winlayout.Mode) {
 		c.window.Restore()
 	}
 	// Drop the old minimum first, or shrinking from the full window would be held at its size.
+	// Apply resizable before sizing so frame-thickness changes on Windows don't shift the final size.
 	c.window.SetMinSize(0, 0)
+	c.window.SetResizable(l.Resizable)
 	c.window.SetSize(l.Size.W, l.Size.H)
 	c.window.SetMinSize(l.Min.W, l.Min.H)
-	c.window.SetResizable(l.Resizable)
 	c.window.Center()
 }
 

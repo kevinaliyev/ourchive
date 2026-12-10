@@ -72,8 +72,9 @@ func (s *fakeShell) lastOpened() string {
 type fakeAgent struct {
 	board *agentstatus.Board
 	mu    sync.Mutex
-	added []string
-	retry []string
+	added   []string
+	removed []string
+	retry   []string
 }
 
 func newFakeAgent() *fakeAgent                       { return &fakeAgent{board: agentstatus.NewBoard()} }
@@ -91,6 +92,13 @@ func (a *fakeAgent) AddHub(p string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.added = append(a.added, p)
+	return nil
+}
+func (a *fakeAgent) ForgetHub(u string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.removed = append(a.removed, u)
+	a.board.Remove(u)
 	return nil
 }
 

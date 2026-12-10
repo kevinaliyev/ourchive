@@ -14,6 +14,9 @@ export interface StickyMessage {
   dismissible: boolean;
   actionLabel?: string;
   onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
+  secondaryActionDanger?: boolean;
 }
 
 interface StickyBannerStackProps {
@@ -56,6 +59,15 @@ export function StickyBannerStack({ messages, onDismiss }: StickyBannerStackProp
                 {m.actionLabel && m.onAction && (
                   <button type="button" className="btn btn-sm" onClick={m.onAction}>
                     {m.actionLabel}
+                  </button>
+                )}
+                {m.secondaryActionLabel && m.onSecondaryAction && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm${m.secondaryActionDanger ? " btn-danger" : ""}`}
+                    onClick={m.onSecondaryAction}
+                  >
+                    {m.secondaryActionLabel}
                   </button>
                 )}
                 {m.dismissible && (

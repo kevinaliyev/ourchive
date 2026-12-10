@@ -531,7 +531,7 @@ export function ContributionView({ nodes, onRefresh }: ContributionViewProps) {
                         </small>
                       </div>
                       <div className="cap-input-group">
-                        <div className="seg-control" role="group" aria-label={`Visibility for ${node.display_name}`}>
+                        <div className="segmented" role="group" aria-label={`Visibility for ${node.display_name}`}>
                           <button
                             type="button"
                             className="seg-btn"

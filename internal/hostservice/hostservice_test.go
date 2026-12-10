@@ -18,6 +18,7 @@ type fakeEngine struct {
 	retried  []string
 	retryAll int
 	added    []string
+	removed  []string
 }
 
 func (f *fakeEngine) Status() []agentstatus.HubStatus { return f.board.Snapshot() }
@@ -35,6 +36,13 @@ func (f *fakeEngine) AddHub(p string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.added = append(f.added, p)
+	return nil
+}
+func (f *fakeEngine) ForgetHub(u string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, u)
+	f.board.Remove(u)
 	return nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -183,6 +184,34 @@ func (r *Runner) RemoveHub(hubURL string) bool {
 	r.stopWorker(w)
 	r.board.Remove(hubURL)
 	return true
+}
+
+// ForgetHub disconnects hubURL, forgets it for this process, and deletes its hub config file
+// from disk so it does not reconnect on the next restart. Shared folders on disk are untouched.
+func (r *Runner) ForgetHub(hubURL string) error {
+	hubURL = NormalizeHubURL(hubURL)
+	if hubURL == "" {
+		return errors.New("hub_url is required")
+	}
+	r.mu.Lock()
+	w := r.workers[hubURL]
+	delete(r.workers, hubURL)
+	r.mu.Unlock()
+
+	var cfgPath string
+	if w != nil {
+		cfgPath = w.path
+		r.stopWorker(w)
+		r.board.Remove(hubURL)
+	} else {
+		cfgPath = DefaultHubConfigPath(hubURL)
+	}
+	if cfgPath != "" {
+		if err := os.Remove(cfgPath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Retry wakes a hub that is waiting out a backoff or parked after exhausting its retries.

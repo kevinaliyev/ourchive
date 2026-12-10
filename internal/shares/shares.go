@@ -384,7 +384,7 @@ func (s *Service) CanDelete(ctx context.Context, slug string, u *auth.User) (boo
 		SELECT sl.created_by, n.owner_id
 		FROM share_links sl
 		JOIN nodes n ON n.id = sl.node_id
-		WHERE sl.slug = ?
+		WHERE LOWER(sl.slug) = LOWER(?)
 	`, slug).Scan(&createdBy, &nodeOwner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, auth.ErrNotFound
@@ -403,7 +403,7 @@ func (s *Service) GetBySlug(ctx context.Context, slug string) (*ShareLink, error
 		FROM share_links sl
 		JOIN nodes n ON n.id = sl.node_id
 		JOIN mounts m ON m.id = sl.mount_id
-		WHERE sl.slug = ?
+		WHERE LOWER(sl.slug) = LOWER(?)
 	`, slug)
 
 	link, err := scanShareRow(row, s.shareBaseURL)
@@ -419,12 +419,12 @@ func (s *Service) GetBySlug(ctx context.Context, slug string) (*ShareLink, error
 }
 
 func (s *Service) Delete(ctx context.Context, slug string) error {
-	_, err := s.store.DB.ExecContext(ctx, `DELETE FROM share_links WHERE slug = ?`, slug)
+	_, err := s.store.DB.ExecContext(ctx, `DELETE FROM share_links WHERE LOWER(slug) = LOWER(?)`, slug)
 	return err
 }
 
 func (s *Service) incrementViews(ctx context.Context, slug string) {
-	_, _ = s.store.DB.ExecContext(ctx, `UPDATE share_links SET view_count = view_count + 1 WHERE slug = ?`, slug)
+	_, _ = s.store.DB.ExecContext(ctx, `UPDATE share_links SET view_count = view_count + 1 WHERE LOWER(slug) = LOWER(?)`, slug)
 }
 
 type rowScanner interface {
@@ -490,6 +490,9 @@ func (s *Service) ShareHandler() http.Handler {
 	mux.HandleFunc("GET /logo.png", s.handleBrandLogo)
 	mux.HandleFunc("GET /favicon.ico", s.handleBrandLogo)
 	mux.HandleFunc("GET /{slug}", s.handleSharePage)
+	mux.HandleFunc("GET /{slug}/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/"+r.PathValue("slug"), http.StatusMovedPermanently)
+	})
 	mux.HandleFunc("POST /{slug}/unlock", s.handleUnlock)
 	mux.HandleFunc("GET /{slug}/oembed", s.handleOEmbed)
 	mux.HandleFunc("GET /{slug}/thumb.webp", s.handleThumb)
@@ -630,6 +633,65 @@ func (s *Service) take(key string, burst, perSec float64) bool {
 // unlockTTL is how long a correct share password is remembered.
 const unlockTTL = time.Hour
 
+// viewCookieTTL lets the browser that just opened /{slug} finish fetching its media,
+// thumbnail, or download even when that view consumed the final MaxViews allowance.
+const viewCookieTTL = 30 * time.Minute
+
+func isTimeExpired(sl *ShareLink) bool {
+	if sl.ExpiresAt == "" {
+		return false
+	}
+	exp, err := time.Parse(time.RFC3339, sl.ExpiresAt)
+	return err == nil && time.Now().UTC().After(exp)
+}
+
+func (s *Service) requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+	if xfp := r.Header.Get("X-Forwarded-Proto"); xfp != "" {
+		first, _, _ := strings.Cut(xfp, ",")
+		if strings.EqualFold(strings.TrimSpace(first), "https") {
+			return "https"
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(s.shareBaseURL), "https://") {
+		return "https"
+	}
+	return "http"
+}
+
+func (s *Service) signViewCookie(sl *ShareLink, expires int64) string {
+	mac := hmac.New(sha256.New, s.cookieSecret)
+	mac.Write([]byte("view:" + sl.Slug + "|" + strconv.FormatInt(expires, 10)))
+	return strconv.FormatInt(expires, 10) + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Service) setViewCookie(w http.ResponseWriter, r *http.Request, sl *ShareLink) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     "ourchive_view_" + sl.Slug,
+		Value:    s.signViewCookie(sl, time.Now().Add(viewCookieTTL).Unix()),
+		Path:     "/" + sl.Slug,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.requestScheme(r) == "https",
+		MaxAge:   int(viewCookieTTL / time.Second),
+	})
+}
+
+func (s *Service) hasViewCookie(r *http.Request, sl *ShareLink) bool {
+	c, err := r.Cookie("ourchive_view_" + sl.Slug)
+	if err != nil {
+		return false
+	}
+	expStr, _, ok := strings.Cut(c.Value, ".")
+	exp, err := strconv.ParseInt(expStr, 10, 64)
+	if !ok || err != nil || time.Now().Unix() > exp {
+		return false
+	}
+	return hmac.Equal([]byte(c.Value), []byte(s.signViewCookie(sl, exp)))
+}
+
 // signUnlockCookie proves a share was unlocked: an HMAC over the slug, the share's password hash
 // (so a share recreated with the same slug and a new password doesn't open for old cookies) and
 // the expiry, which the value carries.
@@ -671,19 +733,19 @@ func (s *Service) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	pw := r.FormValue("password")
 	if !auth.VerifyPassword(pw, sl.passwordHash) {
-		http.Redirect(w, r, "/"+slug+"?err=1", http.StatusSeeOther)
+		http.Redirect(w, r, "/"+sl.Slug+"?err=1", http.StatusSeeOther)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     "ourchive_unlock_" + slug,
+		Name:     "ourchive_unlock_" + sl.Slug,
 		Value:    s.signUnlockCookie(sl, time.Now().Add(unlockTTL).Unix()),
-		Path:     "/" + slug,
+		Path:     "/" + sl.Slug,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		Secure:   s.requestScheme(r) == "https",
 		MaxAge:   int(unlockTTL / time.Second),
 	})
-	http.Redirect(w, r, "/"+slug, http.StatusSeeOther)
+	http.Redirect(w, r, "/"+sl.Slug, http.StatusSeeOther)
 }
 
 func (s *Service) handleSharePage(w http.ResponseWriter, r *http.Request) {
@@ -718,26 +780,28 @@ func (s *Service) handleSharePage(w http.ResponseWriter, r *http.Request) {
 <input type="password" name="password" placeholder="Enter password" required autofocus>
 <button type="submit" class="btn-primary">Unlock</button>
 </form></main></body></html>`,
-			html.EscapeString(sl.Title), sharePageCSS, shareBrandMarkHTML, html.EscapeString(sl.Title), errBanner, html.EscapeString(slug))))
+			html.EscapeString(sl.Title), sharePageCSS, shareBrandMarkHTML, html.EscapeString(sl.Title), errBanner, html.EscapeString(sl.Slug))))
 		return
 	}
 
 	// Don't double-count bot preview fetches as views.
 	if !isEmbedBotUA(r.UserAgent()) {
-		s.incrementViews(r.Context(), slug)
+		s.incrementViews(r.Context(), sl.Slug)
+		s.setViewCookie(w, r, sl)
 	}
 	s.logPublicAccess(r, sl, "share.link_viewed")
 
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
+	scheme := s.requestScheme(r)
 	origin := scheme + "://" + r.Host
-	pageURL := origin + "/" + slug
+	pageURL := origin + "/" + sl.Slug
 	rawURL := pageURL + "/raw"
 	thumbURL := pageURL + "/thumb.webp"
 	logoURL := origin + "/logo.png"
 	oembedURL := pageURL + "/oembed"
+	// Use relative URLs for same-origin page elements so media and downloads never break
+	// due to mixed-content blocking behind reverse proxies that omit X-Forwarded-Proto.
+	rawPath := "/" + sl.Slug + "/raw"
+	thumbPath := "/" + sl.Slug + "/thumb.webp"
 
 	isVideo := strings.HasPrefix(sl.MimeType, "video/")
 	isAudio := strings.HasPrefix(sl.MimeType, "audio/")
@@ -786,26 +850,26 @@ func (s *Service) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	if !isOnline {
 		bodyHTML = fmt.Sprintf(`<div class="offline-banner">Host machine <strong>%s</strong> is currently offline. Check back when it reconnects.</div>`, html.EscapeString(sl.NodeName))
 		if isImage || isVideo {
-			bodyHTML += fmt.Sprintf(`<div class="stage"><img src="%s" alt="%s" onerror="this.style.display='none'"></div>`, html.EscapeString(thumbURL), html.EscapeString(sl.Title))
+			bodyHTML += fmt.Sprintf(`<div class="stage"><img src="%s" alt="%s" onerror="this.style.display='none'"></div>`, html.EscapeString(thumbPath), html.EscapeString(sl.Title))
 		}
 	} else if sl.IsDir {
 		bodyHTML = fmt.Sprintf(`<div class="zip-box"><p>Folder archive streamed directly from <strong>%s</strong>.</p><a class="btn-primary" href="%s?download=1">Download ZIP</a></div>`,
-			html.EscapeString(sl.NodeName), html.EscapeString(rawURL))
+			html.EscapeString(sl.NodeName), html.EscapeString(rawPath))
 	} else if isVideo {
 		bodyHTML = fmt.Sprintf(`<div class="stage"><video controls playsinline preload="metadata" poster="%s" src="%s"></video></div>`,
-			html.EscapeString(thumbURL), html.EscapeString(rawURL))
+			html.EscapeString(thumbPath), html.EscapeString(rawPath))
 	} else if isImage {
-		bodyHTML = fmt.Sprintf(`<div class="stage"><img src="%s" alt="%s"></div>`, html.EscapeString(rawURL), html.EscapeString(sl.Title))
+		bodyHTML = fmt.Sprintf(`<div class="stage"><img src="%s" alt="%s"></div>`, html.EscapeString(rawPath), html.EscapeString(sl.Title))
 	} else if isAudio {
-		bodyHTML = fmt.Sprintf(`<div class="zip-box"><audio controls preload="metadata" src="%s" style="width:100%%"></audio></div>`, html.EscapeString(rawURL))
+		bodyHTML = fmt.Sprintf(`<div class="zip-box"><audio controls preload="metadata" src="%s" style="width:100%%"></audio></div>`, html.EscapeString(rawPath))
 	} else {
 		bodyHTML = fmt.Sprintf(`<div class="zip-box"><p>%s</p><a class="btn-primary" href="%s?download=1">Download file</a></div>`,
-			html.EscapeString(desc), html.EscapeString(rawURL))
+			html.EscapeString(desc), html.EscapeString(rawPath))
 	}
 
 	dlBtn := ""
 	if isOnline && !sl.IsDir {
-		dlBtn = fmt.Sprintf(`<a class="btn-primary" href="%s?download=1">Download</a>`, html.EscapeString(rawURL))
+		dlBtn = fmt.Sprintf(`<a class="btn-primary" href="%s?download=1">Download</a>`, html.EscapeString(rawPath))
 	}
 
 	_, _ = w.Write([]byte(fmt.Sprintf(`<!doctype html>
@@ -824,19 +888,16 @@ func (s *Service) handleOEmbed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logPublicAccess(r, sl, "share.embed_fetched")
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
+	scheme := s.requestScheme(r)
 	origin := scheme + "://" + r.Host
 	typ := "link"
 	thumbURL := origin + "/logo.png"
 	if strings.HasPrefix(sl.MimeType, "video/") {
 		typ = "video"
-		thumbURL = origin + "/" + slug + "/thumb.webp"
+		thumbURL = origin + "/" + sl.Slug + "/thumb.webp"
 	} else if strings.HasPrefix(sl.MimeType, "image/") {
 		typ = "photo"
-		thumbURL = origin + "/" + slug + "/thumb.webp"
+		thumbURL = origin + "/" + sl.Slug + "/thumb.webp"
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
@@ -853,7 +914,7 @@ func (s *Service) handleOEmbed(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleThumb(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	sl, err := s.publicShare(r.Context(), slug)
-	if err != nil || sl.Expired || sl.HasPassword || sl.IsDir {
+	if err != nil || sl.IsDir || isTimeExpired(sl) || (sl.Expired && !s.hasViewCookie(r, sl)) || !s.isUnlocked(r, sl) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -917,11 +978,15 @@ func (s *Service) handleRaw(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if sl.Expired {
+	if isTimeExpired(sl) || (sl.Expired && !s.hasViewCookie(r, sl)) {
 		http.Error(w, "share link expired", http.StatusGone)
 		return
 	}
 	if !s.isUnlocked(r, sl) {
+		if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.Redirect(w, r, "/"+sl.Slug, http.StatusSeeOther)
+			return
+		}
 		http.Error(w, "password required", http.StatusUnauthorized)
 		return
 	}
@@ -929,6 +994,10 @@ func (s *Service) handleRaw(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		rangeHdr := r.Header.Get("Range")
 		if rangeHdr == "" || strings.HasPrefix(rangeHdr, "bytes=0-") {
+			if !s.hasViewCookie(r, sl) && !isEmbedBotUA(r.UserAgent()) {
+				s.incrementViews(r.Context(), sl.Slug)
+				s.setViewCookie(w, r, sl)
+			}
 			act := "share.embed_streamed"
 			if sl.IsDir || r.URL.Query().Get("download") == "1" {
 				act = "share.downloaded"
@@ -995,16 +1064,21 @@ func (s *Service) handleRaw(w http.ResponseWriter, r *http.Request) {
 				q2.Set("download", "1")
 			}
 			retryReq, err := http.NewRequestWithContext(r.Context(), r.Method, "http://agent/vfs/"+newMount+"/file?"+q2.Encode(), nil)
-			if err == nil {
-				for _, hdr := range []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
-					if v := r.Header.Get(hdr); v != "" {
-						retryReq.Header.Set(hdr, v)
-					}
-				}
-				if retryResp, err := client.Do(retryReq); err == nil {
-					resp = retryResp
+			if err != nil {
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			for _, hdr := range []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
+				if v := r.Header.Get(hdr); v != "" {
+					retryReq.Header.Set(hdr, v)
 				}
 			}
+			retryResp, err := client.Do(retryReq)
+			if err != nil {
+				http.Error(w, "agent stream failed", http.StatusBadGateway)
+				return
+			}
+			resp = retryResp
 		} else {
 			http.NotFound(w, r)
 			return
@@ -1019,11 +1093,14 @@ func (s *Service) handleRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	// Neutralize stored XSS in uploaded HTML/XHTML/SVG files.
 	ctLower := strings.ToLower(resp.Header.Get("Content-Type"))
-	if strings.Contains(ctLower, "text/html") || strings.Contains(ctLower, "application/xhtml") || strings.Contains(ctLower, "image/svg") {
+	isActiveDoc := strings.Contains(ctLower, "text/html") || strings.Contains(ctLower, "application/xhtml") || strings.Contains(ctLower, "image/svg")
+	if isActiveDoc {
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filepath.Base(sl.RelPath)))
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	} else {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; object-src 'self'")
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")

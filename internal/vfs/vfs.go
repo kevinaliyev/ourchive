@@ -90,6 +90,7 @@ func NewAgentServer(getConfig func() ConfigSnapshot, meter *TrafficMeter) *Agent
 	s.mux.HandleFunc("HEAD /vfs/{mountId}/file", s.handleGetFile)
 	s.mux.HandleFunc("GET /vfs/{mountId}/thumb", s.handleThumb)
 	s.mux.HandleFunc("GET /vfs/{mountId}/zip", s.handleZip)
+	s.mux.HandleFunc("HEAD /vfs/{mountId}/zip", s.handleZip)
 	s.mux.HandleFunc("GET /vfs/{mountId}/stat", s.handleStat)
 	s.mux.HandleFunc("POST /vfs/relocate", s.handleRelocate)
 	s.mux.HandleFunc("PUT /vfs/{mountId}/file", s.handlePutFile)

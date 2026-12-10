@@ -36,7 +36,7 @@ button, input, select {
 }
 
 .topnav {
-  height: 60px;
+  min-height: 60px;
   border-bottom: 1px solid var(--border-hairline);
   background: var(--bg-canvas);
   position: sticky;
@@ -45,20 +45,23 @@ button, input, select {
 }
 
 .topnav-inner {
-  max-width: 1200px;
-  height: 100%;
+  max-width: 1280px;
+  min-height: 60px;
   margin: 0 auto;
-  padding: 0 var(--sp-6);
+  padding: 8px var(--sp-5);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-6);
+  flex-wrap: wrap;
+  gap: 8px var(--sp-4);
 }
 
 .brand-group {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .brand {
@@ -68,6 +71,8 @@ button, input, select {
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.015em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .brand-mark {
@@ -78,27 +83,32 @@ button, input, select {
   color: var(--bg-canvas);
   display: grid;
   place-items: center;
+  flex-shrink: 0;
 }
 
 .nav-links {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
 }
 
 .nav-tab {
   height: 34px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-size: 14px;
   font-weight: 400;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   transition: background-color var(--dur-fast) var(--ease),
               color var(--dur-fast) var(--ease),
               border-color var(--dur-fast) var(--ease);
@@ -123,6 +133,22 @@ button, input, select {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.hub-switcher-wrap > .btn,
+.user-flyout-wrap > .btn {
+  max-width: 190px;
+  min-width: 0;
+}
+
+.hub-switcher-wrap > .btn > span,
+.user-flyout-wrap > .btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 /* Buttons: Iridescent White Primary + Matte Accent/Secondary */
@@ -286,9 +312,27 @@ button, input, select {
 }
 
 /* Traffic in the top bar: drop it before it crowds the nav tabs. */
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .nav-io {
     display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .topnav-inner {
+    padding: 8px var(--sp-3);
+    gap: 6px var(--sp-2);
+  }
+
+  .brand {
+    gap: 7px;
+    font-size: 15px;
+  }
+
+  .hub-switcher-wrap > .btn,
+  .user-flyout-wrap > .btn {
+    max-width: 135px;
+    padding: 0 8px;
   }
 }
 
@@ -324,8 +368,14 @@ button, input, select {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--sp-4);
   margin-bottom: var(--sp-4);
+}
+
+.section-head > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .section-title {
@@ -342,6 +392,7 @@ button, input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--sp-4);
 }
 
@@ -426,6 +477,8 @@ button, input, select {
 .segmented {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 2px;
   border-radius: var(--radius-sm);
   background: var(--bg-raised);
@@ -670,6 +723,7 @@ input[type="checkbox"][switch]:focus-visible {
 .node-head-right {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--sp-2);
 }
 
@@ -795,11 +849,17 @@ input[type="checkbox"][switch]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-4);
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--bg-canvas);
   border: 1px solid var(--border-hairline);
+}
+
+.mount-info {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .mount-item.rejected {
@@ -810,6 +870,7 @@ input[type="checkbox"][switch]:focus-visible {
 .mount-name-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -831,7 +892,8 @@ input[type="checkbox"][switch]:focus-visible {
 .mount-actions {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
 
 /* Host health (app only): the event log */
@@ -901,6 +963,8 @@ input[type="checkbox"][switch]:focus-visible {
 .path-input-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 8px;
 }
 
@@ -935,7 +999,7 @@ input[type="checkbox"][switch]:focus-visible {
   color: var(--text-primary);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 860px) {
   .add-mount-form {
     grid-template-columns: 1fr;
   }
@@ -943,13 +1007,21 @@ input[type="checkbox"][switch]:focus-visible {
 
 /* Native Modal Dialog */
 .modal-dialog {
-  width: min(540px, calc(100vw - 32px));
+  width: min(540px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   color: var(--text-primary);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.modal-dialog[open] {
+  display: flex;
+  flex-direction: column;
 }
 
 .modal-dialog::backdrop {
@@ -961,6 +1033,8 @@ input[type="checkbox"][switch]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--sp-3);
+  flex-shrink: 0;
   padding: var(--sp-4) var(--sp-5);
   border-bottom: 1px solid var(--border-hairline);
 }
@@ -973,6 +1047,10 @@ input[type="checkbox"][switch]:focus-visible {
 
 .modal-body {
   padding: var(--sp-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 
 .modal-actions {
@@ -1237,6 +1315,7 @@ input[type="checkbox"][switch]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--sp-3);
   padding: 8px 10px;
   border-radius: var(--radius-xs);
@@ -1699,6 +1778,7 @@ input[type="checkbox"][switch]:focus-visible {
   padding: var(--sp-4) var(--sp-5);
   border-top: 1px solid var(--border-hairline);
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   justify-content: flex-end;
 }
@@ -1762,7 +1842,8 @@ input[type="checkbox"][switch]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
   padding: var(--sp-3) var(--sp-5);
   border-bottom: 1px solid var(--border-hairline);
   background: var(--bg-surface);
@@ -1770,6 +1851,7 @@ input[type="checkbox"][switch]:focus-visible {
 
 .preview-title-group {
   min-width: 0;
+  flex: 1 1 180px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1792,8 +1874,8 @@ input[type="checkbox"][switch]:focus-visible {
 .preview-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  flex-shrink: 0;
 }
 
 .preview-stage {
@@ -2537,9 +2619,14 @@ input[type="checkbox"][switch]:focus-visible {
   gap: var(--sp-3);
 }
 
+.user-flyout .cap-row > :first-child {
+  flex: 1 1 auto;
+}
+
 .user-flyout-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   font-size: 12px;
   color: var(--text-secondary);
@@ -2599,6 +2686,7 @@ input[type="checkbox"][switch]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--sp-3);
   padding: 8px 0;
   border-top: 1px solid var(--border-hairline);
@@ -2634,15 +2722,17 @@ input[type="checkbox"][switch]:focus-visible {
   position: sticky;
   top: 60px;
   z-index: 18;
+  max-height: 36vh;
+  overflow-y: auto;
   background: color-mix(in srgb, var(--bg-canvas) 92%, transparent);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .sticky-banner-inner {
-  max-width: 1200px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 8px var(--sp-6);
+  padding: 8px var(--sp-5);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2652,7 +2742,8 @@ input[type="checkbox"][switch]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-hairline);
@@ -2665,7 +2756,7 @@ input[type="checkbox"][switch]:focus-visible {
   align-items: center;
   gap: 9px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 240px;
 }
 
 .sticky-banner-icon {
@@ -2691,6 +2782,7 @@ input[type="checkbox"][switch]:focus-visible {
   flex-wrap: wrap;
   color: var(--text-primary);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .sticky-banner-title {
@@ -2700,6 +2792,7 @@ input[type="checkbox"][switch]:focus-visible {
 .sticky-banner-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   flex-shrink: 0;
 }

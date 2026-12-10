@@ -262,6 +262,7 @@ export const clientBridge = {
   activateHub: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/activate`),
   signInWithBrowser: (id: string) => post<{ ok: boolean }>(`/_client/hubs/${encodeURIComponent(id)}/sign-in`),
   retryAgent: (hubURL = "") => post<{ ok: boolean }>("/_client/agent/retry", { hub_url: hubURL }),
+  removeAgentHub: (hubURL: string) => post<{ ok: boolean }>("/_client/agent/remove", { hub_url: hubURL }),
   enrollActiveHub: (token: string, name: string, readOnly: boolean) =>
     post<{ ok: boolean }>("/_client/agent/enroll", { token, name, read_only: readOnly }),
   answerEnrollment: (accept: boolean, name = "", readOnly = false) =>
@@ -313,6 +314,35 @@ export const clientBridge = {
       body: blob,
     }),
 };
+
+export async function copyText(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback for non-secure HTTP contexts.
+    }
+  }
+  if (typeof document === "undefined") return false;
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  ta.style.pointerEvents = "none";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  } finally {
+    document.body.removeChild(ta);
+  }
+  return ok;
+}
 
 interface ProfileFields {
   display_name: string;

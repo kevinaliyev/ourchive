@@ -99,6 +99,13 @@ func (s *stuckService) AddHub(configPath string) error {
 	return errors.New("this computer's sharing isn't available while the background service doesn't answer: try again, or stop it first")
 }
 
+func (s *stuckService) ForgetHub(hubURL string) error {
+	if in := s.current(); in != nil {
+		return in.agent.ForgetHub(hubURL)
+	}
+	return errors.New("this computer's sharing isn't available while the background service doesn't answer: try again, or stop it first")
+}
+
 // RetryService implements clientcore.StuckService: connect to the service as the window does at
 // start (starting it if it has gone in the meantime).
 func (s *stuckService) RetryService(ctx context.Context) error {

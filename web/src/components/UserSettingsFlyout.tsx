@@ -387,12 +387,12 @@ export function UserSettingsFlyout({
             </div>
           </form>
 
-          <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "6px 0" }} />
+          <hr style={{ border: "none", borderTop: "1px solid var(--border-hairline)", margin: "6px 0" }} />
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <strong>Registered Passkeys</strong>
             {pkCanCreate && (
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 <input
                   type="text"
                   value={pkNewName}
@@ -454,7 +454,7 @@ export function UserSettingsFlyout({
                     justifyContent: "space-between",
                     gap: 8,
                     padding: "8px 10px",
-                    border: "1px solid var(--border)",
+                    border: "1px solid var(--border-hairline)",
                     borderRadius: 8,
                   }}
                 >
@@ -494,7 +494,7 @@ export function UserSettingsFlyout({
 
           {activeKeys.length > 0 && (
             <>
-              <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "6px 0" }} />
+              <hr style={{ border: "none", borderTop: "1px solid var(--border-hairline)", margin: "6px 0" }} />
               <strong>Linked app identity</strong>
               <p className="inline-muted" style={{ margin: 0 }}>
                 The ourchive app signs in to this account with a key

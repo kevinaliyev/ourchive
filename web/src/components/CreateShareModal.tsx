@@ -6,6 +6,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { api, ShareLink } from "../api";
+import { copyText } from "../platform";
 import { ModalDialog } from "./ModalDialog";
 
 export interface ShareTarget {
@@ -133,11 +134,10 @@ export function CreateShareModal({ target, onCreated, onClose }: CreateShareModa
   }
 
   async function copyURL(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
+    if (await copyText(url)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {}
+    }
   }
 
   return (

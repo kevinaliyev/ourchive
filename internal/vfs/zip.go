@@ -55,6 +55,9 @@ func (s *AgentServer) handleZip(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, zipName))
 	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
 
 	var dst io.Writer = w
 	if s.Meter != nil || cfg.UploadCapMbps > 0 {

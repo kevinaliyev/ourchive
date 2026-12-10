@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -82,12 +83,12 @@ type hubApp struct {
 
 func main() {
 	addr := envOr("OURCHIVE_ADDR", ":8080")
-	shareHost := strings.ToLower(envOr("OURCHIVE_SHARE_HOST", "s.localhost"))
+	shareHost, shareBaseURL := resolveShareConfig(addr, os.Getenv("OURCHIVE_SHARE_HOST"), os.Getenv("OURCHIVE_SHARE_URL"))
 	dbPath := envOr("OURCHIVE_DB_PATH", "data/ourchive.db")
 	thumbDir := envOr("OURCHIVE_THUMB_DIR", "data/thumbs")
 	webDir := envOr("OURCHIVE_WEB_DIR", "web/dist")
 	distDir := envOr("OURCHIVE_DIST_DIR", "dist")
-	publicHubURL := strings.TrimRight(envOr("OURCHIVE_PUBLIC_URL", "http://localhost"+addr), "/")
+	publicHubURL := strings.TrimRight(envOr("OURCHIVE_PUBLIC_URL", "http://localhost"+addrPortSuffix(addr)), "/")
 	hubName := strings.TrimSpace(os.Getenv("OURCHIVE_HUB_NAME"))
 	if hubName == "" {
 		if u, err := url.Parse(publicHubURL); err == nil && u.Hostname() != "" {
@@ -153,7 +154,6 @@ func main() {
 		}
 	}()
 
-	shareBaseURL := envOr("OURCHIVE_SHARE_URL", "http://"+shareHost+addr)
 	shareSvc := shares.NewService(store, broker, settingsStore, shareBaseURL, thumbDir)
 	shareSvc.SetAudit(auditSvc)
 
@@ -208,6 +208,10 @@ func main() {
 
 	// --- Isolated Share Subdomain (s.localhost / s.yourdomain.com) ---
 	shareHandler := shareSvc.ShareHandler()
+
+	if u, err := url.Parse(publicHubURL); err == nil && strings.EqualFold(u.Hostname(), shareHost) {
+		log.Printf("warning: OURCHIVE_SHARE_HOST (%s) matches OURCHIVE_PUBLIC_URL host; use a separate subdomain (e.g. s.%s) for isolated share links", shareHost, shareHost)
+	}
 
 	rootHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setBaselineHeaders(w, r)
@@ -445,4 +449,60 @@ func sessionErrorText(err error) string {
 		return err.Error()
 	}
 	return "failed to create session"
+}
+
+// addrPortSuffix extracts ":port" from a listen address such as ":8080" or "127.0.0.1:8080".
+func addrPortSuffix(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
+		return ":" + port
+	}
+	if strings.HasPrefix(addr, ":") {
+		return addr
+	}
+	return ""
+}
+
+// resolveShareConfig normalizes OURCHIVE_SHARE_HOST and OURCHIVE_SHARE_URL and derives either
+// value from the other when only one is configured.
+func resolveShareConfig(addr, envHost, envURL string) (shareHost, shareBaseURL string) {
+	rawHost := strings.TrimSpace(envHost)
+	if rawHost != "" {
+		if strings.Contains(rawHost, "://") {
+			if u, err := url.Parse(rawHost); err == nil && u.Hostname() != "" {
+				shareHost = strings.ToLower(u.Hostname())
+			}
+		} else {
+			h := strings.TrimRight(rawHost, "/")
+			if hostOnly, _, err := net.SplitHostPort(h); err == nil && hostOnly != "" {
+				h = hostOnly
+			} else if i := strings.IndexByte(h, '/'); i >= 0 {
+				h = h[:i]
+			}
+			shareHost = strings.ToLower(strings.TrimSpace(h))
+		}
+	}
+
+	rawURL := strings.TrimRight(strings.TrimSpace(envURL), "/")
+	if rawURL != "" {
+		if u, err := url.Parse(rawURL); err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
+			shareBaseURL = rawURL
+			if shareHost == "" {
+				shareHost = strings.ToLower(u.Hostname())
+			}
+		}
+	}
+
+	if shareHost == "" {
+		shareHost = "s.localhost"
+	}
+
+	if shareBaseURL == "" {
+		if rawHost != "" && shareHost != "localhost" && !strings.HasSuffix(shareHost, ".localhost") {
+			shareBaseURL = "https://" + shareHost
+		} else {
+			shareBaseURL = "http://" + shareHost + addrPortSuffix(addr)
+		}
+	}
+	return shareHost, shareBaseURL
 }

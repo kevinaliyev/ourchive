@@ -322,6 +322,10 @@ func (a *remoteAgent) AddHub(configPath string) error {
 	return a.call("add-hub", map[string]string{"config_path": configPath}, nil)
 }
 
+func (a *remoteAgent) ForgetHub(hubURL string) error {
+	return a.call("remove-hub", map[string]string{"hub_url": hubURL}, nil)
+}
+
 // close ends the window's connection. With stopService, it first asks the app's own service to
 // stop (the user quit); `ourchive-agent run` is never stopped from here.
 func (a *remoteAgent) close(stopService bool) {

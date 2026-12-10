@@ -363,7 +363,7 @@ To stop them without losing anything, disable them instead.`,
     const children = inviteChildren.get(parentId) ?? [];
     if (children.length === 0) return null;
     return (
-      <div style={{ marginLeft: depth === 0 ? 0 : 20, borderLeft: depth === 0 ? "none" : "1px solid var(--border)", paddingLeft: depth === 0 ? 0 : 12 }}>
+      <div style={{ marginLeft: depth === 0 ? 0 : 20, borderLeft: depth === 0 ? "none" : "1px solid var(--border-hairline)", paddingLeft: depth === 0 ? 0 : 12 }}>
         {children.map((u) => {
           const grandChildren = inviteChildren.get(u.id) ?? [];
           return (
@@ -864,7 +864,7 @@ To stop them without losing anything, disable them instead.`,
                     )}
 
                     {canEditAudit && (
-                      <div className="node-controls" style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+                      <div className="node-controls" style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-hairline)" }}>
                         <label className="switch-row" style={{ opacity: globalDownloadsOn ? 1 : 0.55 }}>
                           <span>
                             <strong>Audit file downloads in {g.name}</strong>
@@ -909,7 +909,7 @@ To stop them without losing anything, disable them instead.`,
           )}
 
           {isHostAdmin && (
-            <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid var(--border)" }}>
+            <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid var(--border-hairline)" }}>
               <h3 className="section-title" style={{ marginBottom: 4 }}>
                 Per-Folder Group ACLs
               </h3>
@@ -1023,7 +1023,7 @@ To stop them without losing anything, disable them instead.`,
                           alignItems: "center",
                           gap: 8,
                           padding: "8px 10px",
-                          border: "1px solid var(--border)",
+                          border: "1px solid var(--border-hairline)",
                           borderRadius: 8,
                         }}
                       >
