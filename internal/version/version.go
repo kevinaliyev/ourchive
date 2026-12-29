@@ -5,5 +5,7 @@
 //	go build -ldflags "-X github.com/ourchive/ourchive/internal/version.Version=v0.4.0"
 package version
 
-// Version is "0.3.0-dev" in development builds.
-var Version = "0.3.0-dev"
+// Version is the default version compiled into the hub, agent, and client when
+// not overridden at build time via -ldflags (including Docker builds without
+// OURCHIVE_VERSION).
+var Version = "0.4.0"
