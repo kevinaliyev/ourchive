@@ -55,7 +55,7 @@ func TestRunnerStopsWhenTheHubRefusesTheMachine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEnrollToken: %v", err)
 	}
-	first, err := Enroll(ctx, EnrollOptions{HubURL: srv.URL, Token: token, ConfigPath: filepath.Join(dir, "first.json")})
+	first, err := Enroll(ctx, EnrollOptions{HubURL: srv.URL, Token: token, Name: "songbird", ConfigPath: filepath.Join(dir, "first.json")})
 	if err != nil || first.Reconnected {
 		t.Fatalf("Enroll: %+v, %v", first, err)
 	}
@@ -63,7 +63,7 @@ func TestRunnerStopsWhenTheHubRefusesTheMachine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateReconnectToken: %v", err)
 	}
-	second, err := Enroll(ctx, EnrollOptions{HubURL: srv.URL, Token: rtoken, ConfigPath: filepath.Join(dir, "second.json")})
+	second, err := Enroll(ctx, EnrollOptions{HubURL: srv.URL, Token: rtoken, Name: "songbird", ConfigPath: filepath.Join(dir, "second.json")})
 	if err != nil || !second.Reconnected || second.NodeID != first.NodeID || second.DisplayName != "songbird" {
 		t.Fatalf("reconnect Enroll: %+v, %v", second, err)
 	}
