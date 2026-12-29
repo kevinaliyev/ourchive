@@ -3,26 +3,26 @@
 #
 # The lines below are called `modelines`. See `:help modeline`
 
-name: ""
+name: "ourchive"
 arch: ${GOARCH}
 platform: "linux"
 version: "0.4.0"
 section: "default"
 priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
+maintainer: "ourchive contributors"
 description: "ourchive desktop client"
 vendor: "ourchive"
-homepage: "https://wails.io"
-license: "MIT"
+homepage: "https://github.com/kevinaliyev/ourchive"
+license: "AGPL-3.0-or-later"
 release: "1"
 
 contents:
-  - src: "./bin/"
-    dst: "/usr/local/bin/"
+  - src: "./bin/ourchive"
+    dst: "/usr/local/bin/ourchive"
   - src: "./build/appicon.png"
-    dst: "/usr/share/icons/hicolor/128x128/apps/.png"
-  - src: "./build/linux/.desktop"
-    dst: "/usr/share/applications/.desktop"
+    dst: "/usr/share/icons/hicolor/128x128/apps/ourchive.png"
+  - src: "./build/linux/ourchive.desktop"
+    dst: "/usr/share/applications/ourchive.desktop"
 
 # Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
 depends:
