@@ -273,7 +273,7 @@ then offers that file as the download.
 ## Building
 
 Prerequisites: Go 1.26, Node 22, and the [Wails v3 platform dependencies](https://v3.wails.io/getting-started/installation)
-(WebView2 on Windows, Xcode command line tools on macOS, `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` on
+(WebView2 on Windows, Xcode command line tools on macOS, `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on
 Linux).
 
 ```bash
@@ -289,6 +289,10 @@ wails3 task build                     # builds ../web in client mode, then the a
 wails3 task package                   # installer / .app / AppImage for the current OS
 wails3 task dev                       # live reload against the Vite dev server
 ```
+
+To package `ourchive.exe` on Windows with `winstaller` instead of NSIS, run
+`.\client\scripts\build-winstaller.ps1` (uses `client/build/windows/winstaller/` and writes
+`dist/ourchive-client-windows-amd64.exe`).
 
 Product metadata and the `ourchive://` scheme are set in `client/build/config.ourchive.yml`. After
 changing that file, rerun `wails3 task common:update:build-assets`.

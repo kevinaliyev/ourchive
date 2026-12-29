@@ -23,7 +23,7 @@
 
     <!-- Version pill (quiet mono) -->
     <rect x="182" y="7" width="54" height="22" rx="6" fill="#1c1c19" stroke="#2e2d29" stroke-width="1"/>
-    <text x="209" y="22" text-anchor="middle" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#8f8c83">v0.3.0</text>
+    <text x="209" y="22" text-anchor="middle" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#8f8c83">v0.4.0</text>
 
     <!-- Headline / One-sentence description -->
     <text x="0" y="84" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" fill="#d8d5cc">Self-hosted pooled storage for invite-only groups:</text>

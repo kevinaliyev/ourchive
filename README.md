@@ -173,25 +173,35 @@ wails3 task build                      # or: wails3 task dev
 [docs/testing.md](docs/testing.md) lists what the tests cover and the checks that still need a
 person. [docs/client.md](docs/client.md) explains building the app.
 
-**Releases.** Pushing a tag like `v0.4.0` runs
-[release-agent.yml](.github/workflows/release-agent.yml), which builds and signs the agent for each
-platform. Signing needs two repository secrets, `OURCHIVE_SIGNING_PUB_B64` and
-`OURCHIVE_SIGNING_KEY_B64`, which `go run ./scripts/signhash -new` generates. The hub, the agent and
-the app share one version number, set at build time with
-`-ldflags "-X github.com/ourchive/ourchive/internal/version.Version=v0.4.0"` (the Docker image takes
+**Versioning & Releases.** The hub, agent, and app share one default version in
+[internal/version/version.go](internal/version/version.go). Docker builds and local build scripts
+read it automatically (you can still override it with
+`-ldflags "-X github.com/ourchive/ourchive/internal/version.Version=v0.4.0"` or
 `--build-arg OURCHIVE_VERSION=v0.4.0`).
+
+- **Desktop app:** push a `client-v*` tag (e.g. `client-v0.4.0`) to run
+  [build-client.yml](.github/workflows/build-client.yml). Set
+  `OURCHIVE_CLIENT_RELEASE_REPO=owner/repo` on the hub so its **Get the app** button serves the
+  newest published `client-v*` release.
+- **Headless agent:** push a `v*` tag (e.g. `v0.4.0`) to run
+  [release-agent.yml](.github/workflows/release-agent.yml), which builds and signs agent binaries
+  for each platform. Signing needs repository secrets `OURCHIVE_SIGNING_PUB_B64` and
+  `OURCHIVE_SIGNING_KEY_B64`, generated with `go run ./scripts/signhash -new`.
 
 ## Where things are
 
 | Path | What's there |
 | :--- | :--- |
-| `cmd/hub` | The hub: HTTP API, website hosting, the tunnel machines connect to |
+| `cmd/hub` | The hub: HTTP API, website hosting, and the tunnel broker machines connect to |
 | `cmd/agent` | `ourchive-agent`, the command-line agent for servers and NAS boxes |
-| `client/` | The desktop app (Wails), a separate Go module |
-| `internal/` | Everything shared: the agent engine, identity, file access, converter, storage and more |
-| `web/` | The website and app UI (React, TypeScript, Vite) |
-| `deploy/` | A Caddyfile and a systemd unit for running without Docker |
-| `docs/` | The guides linked at the top |
+| `client/` | The desktop app (Wails v3), a separate Go module with platform build assets in `client/build/` |
+| `internal/` | Shared Go packages: agent engine (`agentcore`, `vfs`, `compute`, `tunnel`), auth/identity (`auth`, `identity`, `clientidentity`, `devicekeys`, `handoff`), hub/client runtime (`db`, `shares`, `clientcore`, `hubsession`, `hostservice`, `version`) |
+| `pkg/protocol` | Wire types shared between hub, agent, and desktop client |
+| `web/` | The website and desktop app UI (React, TypeScript, Vite) |
+| `deploy/` | A Caddyfile and systemd unit for running the hub without Docker |
+| `scripts/` | Cross-platform agent build scripts and release hash signer (`signhash`) |
+| `.github/workflows/` | CI and release pipelines for the desktop app (`build-client.yml`) and agent (`release-agent.yml`) |
+| `docs/` | Architecture, deployment, client, agent, converter, security, and testing guides |
 
 ## License
 

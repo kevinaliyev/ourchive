@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-0.3.0-local}"
-BASE_URL="${2:-https://github.com/OWNER/ourchive/releases/download/v0.3.0}"
-OUT_DIR="$(cd "$(dirname "$0")/.." && pwd)/dist"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEFAULT_VERSION="$(sed -n 's/^var Version = "\([^"]*\)"/\1/p' "$REPO_ROOT/internal/version/version.go")"
+DEFAULT_VERSION="${DEFAULT_VERSION:+v${DEFAULT_VERSION#v}}"
+VERSION="${1:-${DEFAULT_VERSION:-dev}}"
+BASE_URL="${2:-https://github.com/OWNER/ourchive/releases/download/${VERSION}}"
+OUT_DIR="$REPO_ROOT/dist"
 mkdir -p "$OUT_DIR"
 
 TARGETS=("windows/amd64" "darwin/arm64" "darwin/amd64" "linux/amd64" "linux/arm64")

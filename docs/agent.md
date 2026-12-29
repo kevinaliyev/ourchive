@@ -111,6 +111,6 @@ By default, each enrolled Hub stops retrying after **5 consecutive failed attemp
 
 ## Building Cross-Platform Binaries
 
-- **Windows**: `.\scripts\build-agent.ps1 -Version v0.3.0`
-- **macOS / Linux**: `./scripts/build-agent.sh v0.3.0`
-- **GitHub Actions**: Pushing a tag (`git tag v0.3.0 && git push --tags`) triggers [.github/workflows/release-agent.yml](../.github/workflows/release-agent.yml) to build and publish binaries for Windows (`amd64`), macOS (`amd64`, `arm64`), and Linux (`amd64`, `arm64`).
+- **Windows**: `.\scripts\build-agent.ps1` (reads the default version from `internal/version/version.go`, or pass `-Version v0.4.0`)
+- **macOS / Linux**: `./scripts/build-agent.sh` (or `./scripts/build-agent.sh v0.4.0`)
+- **GitHub Actions**: Pushing a tag (`git tag v0.4.0 && git push --tags`) triggers [.github/workflows/release-agent.yml](../.github/workflows/release-agent.yml) to build and publish binaries for Windows (`amd64`), macOS (`amd64`, `arm64`), and Linux (`amd64`, `arm64`).

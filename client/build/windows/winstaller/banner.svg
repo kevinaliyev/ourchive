@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 156" width="1100" height="156">
+  <defs>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e1e1b" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#141413"/>
+      <stop offset="60%" stop-color="#161513"/>
+      <stop offset="100%" stop-color="#1a1917"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#141413" stop-opacity="1"/>
+      <stop offset="45%" stop-color="#141413" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#141413" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1100" height="156" fill="url(#bg)"/>
+  <rect x="480" y="0" width="620" height="156" fill="url(#grid)"/>
+  <rect x="480" y="0" width="220" height="156" fill="url(#fade)"/>
+  <line x1="0" y1="155.5" x2="1100" y2="155.5" stroke="#2b2a26" stroke-width="1"/>
+
+  <!-- Subtle Ourchive mark on the right -->
+  <g transform="translate(976, 46)">
+    <rect x="0" y="0" width="64" height="64" rx="16" fill="#efe9de"/>
+    <path d="M19.5 24.2h25M19.5 32h25M19.5 39.8h15.6" fill="none" stroke="#161513" stroke-width="4.1" stroke-linecap="round"/>
+  </g>
+</svg>

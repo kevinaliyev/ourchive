@@ -1,9 +1,21 @@
 param(
-    [string]$Version = "0.3.0-local",
-    [string]$BaseURL = "https://github.com/OWNER/ourchive/releases/download/v0.3.0"
+    [string]$Version = "",
+    [string]$BaseURL = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+if (-not $Version) {
+    $verFile = Get-Content (Join-Path $PSScriptRoot "..\internal\version\version.go") -Raw
+    if ($verFile -match 'var\s+Version\s*=\s*"([^"]+)"') {
+        $Version = "v$($Matches[1].TrimStart('v'))"
+    } else {
+        $Version = "dev"
+    }
+}
+if (-not $BaseURL) {
+    $BaseURL = "https://github.com/OWNER/ourchive/releases/download/$Version"
+}
 
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
     if (Test-Path "C:\Program Files\Go\bin\go.exe") {
