@@ -1,0 +1,23 @@
+{
+ "memo docs": 1,
+ "page": "35d4faa7e37ab89665a01668f5d9a6d8",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "cmd/agent/main.go": "2335ae4994b9f005692279d8cfa78241",
+  "web/src/components/AppSignIn.tsx": "8c8900ba7f4efe7f7f34172684f4d217",
+  "web/src/components/ClientChrome.tsx": "6d012e47d57dad7d85616d12f68f9613",
+  "web/src/components/ContributionView.tsx": "ec1dc9682df46aea8ee46c57486b1235",
+  "web/src/components/FilePreviewModal.tsx": "07e865786c71e51493e559fd18b37924",
+  "web/src/components/HostHealthView.tsx": "9c597328c796710f78fee8ff27abef7e"
+ },
+ "title": "When something goes wrong",
+ "describes": [
+  "cmd/agent/main.go",
+  "web/src/components/AppSignIn.tsx",
+  "web/src/components/ClientChrome.tsx",
+  "web/src/components/ContributionView.tsx",
+  "web/src/components/FilePreviewModal.tsx",
+  "web/src/components/HostHealthView.tsx"
+ ],
+ "mark": "850f21d91241385d26154f7f1f1a3b7d"
+}

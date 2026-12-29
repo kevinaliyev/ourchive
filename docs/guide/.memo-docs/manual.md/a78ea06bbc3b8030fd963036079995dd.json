@@ -1,0 +1,15 @@
+{
+ "memo docs": 1,
+ "page": "a78ea06bbc3b8030fd963036079995dd",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "web/src/components/CreateShareModal.tsx": "f01ef9b4e615a992a93b6c4f26ec422d",
+  "web/src/components/SharesView.tsx": "8ba26ea6baabe88ce73a395427b2585c"
+ },
+ "title": "Sharing public links",
+ "describes": [
+  "web/src/components/CreateShareModal.tsx",
+  "web/src/components/SharesView.tsx"
+ ],
+ "mark": "88e7f4b7653230062287022c723687b7"
+}

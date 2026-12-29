@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="1200" height="600" rx="14" fill="#161513"/>
+<g fill="none" stroke="#8a857b" stroke-width="2.5" stroke-dasharray="3 9" stroke-linecap="round">
+<path d="M505 172 L265 338"/><path d="M600 192 L600 338"/><path d="M695 172 L935 338"/></g>
+<g fill="none" stroke="#8fd6a8" stroke-width="5" stroke-linecap="round">
+<path d="M330 412 H462"/><path d="M738 412 H870"/></g>
+<g fill="#8fd6a8"><path d="M460 400 L482 412 L460 424 Z"/><path d="M740 400 L718 412 L740 424 Z"/></g>
+<g fill="#22201d" stroke="#4a463f" stroke-width="2">
+<rect x="450" y="60" width="300" height="130" rx="16"/><rect x="70" y="342" width="250" height="140" rx="16"/>
+<rect x="488" y="342" width="224" height="140" rx="16"/><rect x="880" y="342" width="250" height="140" rx="16"/></g>
+<g text-anchor="middle" fill="#f3eee2" font-size="25" font-weight="600">
+<text x="600" y="116">Hub</text><text x="195" y="402">Mara's desktop</text><text x="600" y="402">Your browser</text><text x="1005" y="402">Jonas NAS</text></g>
+<g text-anchor="middle" fill="#b8b2a5" font-size="19">
+<text x="600" y="148">accounts and permissions,</text><text x="600" y="172">keeps no files</text>
+<text x="195" y="434">shares Summer trip</text><text x="195" y="458">and Recipes</text>
+<text x="600" y="434">browse, preview,</text><text x="600" y="458">download</text>
+<text x="1005" y="434">shares Club films</text><text x="1005" y="458">and Music</text></g>
+<g font-size="19" fill="#b8b2a5"><path d="M300 545 H350" stroke="#8fd6a8" stroke-width="5" stroke-linecap="round"/><text x="364" y="551">files, straight from the computer</text>
+<path d="M690 545 H740" stroke="#8a857b" stroke-width="2.5" stroke-dasharray="3 9" stroke-linecap="round"/><text x="754" y="551">sign-in and who is online</text></g>
+</svg>

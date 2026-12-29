@@ -1,0 +1,13 @@
+{
+ "memo docs": 1,
+ "page": "964e775525de8a2410f7e163f5a81d76",
+ "commit": "c7bad6c7dddbb8217d22202c264d2a1ca6543bc4",
+ "files": {
+  "cmd/agent/main.go": "2335ae4994b9f005692279d8cfa78241"
+ },
+ "title": "Sharing from a server or NAS (ourchive-agent)",
+ "describes": [
+  "cmd/agent/main.go"
+ ],
+ "mark": "82ce8b04f3d80e6b7d4822382d86ce2e"
+}

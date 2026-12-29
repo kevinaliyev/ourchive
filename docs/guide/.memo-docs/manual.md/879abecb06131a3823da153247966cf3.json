@@ -1,0 +1,19 @@
+{
+ "memo docs": 1,
+ "page": "879abecb06131a3823da153247966cf3",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "web/src/components/ExplorerView.tsx": "e32628dad6a1c2dd715d63d4ef088f69",
+  "web/src/components/FilePreviewModal.tsx": "07e865786c71e51493e559fd18b37924",
+  "web/src/p2p.ts": "aca8e6527c57d2a2a7417100ba543020",
+  "web/src/transferCache.ts": "ba0da4a9afb58989837ffcd0a20a3bcd"
+ },
+ "title": "Browsing, previewing and transferring files",
+ "describes": [
+  "web/src/components/ExplorerView.tsx",
+  "web/src/components/FilePreviewModal.tsx",
+  "web/src/p2p.ts",
+  "web/src/transferCache.ts"
+ ],
+ "mark": "048bc8a795c70d708f1ed2e6eca94ac9"
+}

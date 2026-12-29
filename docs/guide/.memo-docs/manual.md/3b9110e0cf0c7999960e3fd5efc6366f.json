@@ -1,0 +1,23 @@
+{
+ "memo docs": 1,
+ "page": "3b9110e0cf0c7999960e3fd5efc6366f",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "web/src/components/AppSignIn.tsx": "8c8900ba7f4efe7f7f34172684f4d217",
+  "web/src/components/AuthView.tsx": "544c01f5844862b524f6643a3752cfcc",
+  "web/src/components/ClientAuthorizePrompt.tsx": "aaa2c653b159ddbcfd56344d58db1f32",
+  "web/src/components/UserSettingsFlyout.tsx": "35b2fba7f70e47e400582ea4afe3c7a1",
+  "web/src/components/UsersGroupsView.tsx": "16343bae906619b0090bc692af44d623",
+  "web/src/passkeys.ts": "aa532cd85c9d698e2ddac632612f6114"
+ },
+ "title": "Joining a hub and signing in",
+ "describes": [
+  "web/src/components/AppSignIn.tsx",
+  "web/src/components/AuthView.tsx",
+  "web/src/components/ClientAuthorizePrompt.tsx",
+  "web/src/components/UserSettingsFlyout.tsx",
+  "web/src/components/UsersGroupsView.tsx",
+  "web/src/passkeys.ts"
+ ],
+ "mark": "081a8f3c0f48a37915f084a68feed9d8"
+}

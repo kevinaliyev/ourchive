@@ -1,0 +1,17 @@
+{
+ "memo docs": 1,
+ "page": "2a825cf473ba39fb33ae2749333431c1",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "web/src/components/AuthView.tsx": "544c01f5844862b524f6643a3752cfcc",
+  "web/src/components/ClientChrome.tsx": "6d012e47d57dad7d85616d12f68f9613",
+  "web/src/components/ExplorerView.tsx": "e32628dad6a1c2dd715d63d4ef088f69"
+ },
+ "title": "Quick start",
+ "describes": [
+  "web/src/components/AuthView.tsx",
+  "web/src/components/ClientChrome.tsx",
+  "web/src/components/ExplorerView.tsx"
+ ],
+ "mark": "3e48b1750954ce3a3cc5a5ac75d119eb"
+}

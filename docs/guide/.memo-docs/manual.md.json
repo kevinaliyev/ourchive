@@ -1,0 +1,15 @@
+{
+ "memo docs": 1,
+ "page": "64f450df774d9b16c5346400b14abe9a",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "web/src/App.tsx": "90f727dfaf4e124999ef5fdc316dfa0f",
+  "web/src/platform.ts": "3dd31390a2e3200cbdafd03d9d4ca672"
+ },
+ "title": "Ourchive",
+ "describes": [
+  "web/src/App.tsx",
+  "web/src/platform.ts"
+ ],
+ "mark": "d4edb08ccd80bb146db7d9ff68123dc6"
+}

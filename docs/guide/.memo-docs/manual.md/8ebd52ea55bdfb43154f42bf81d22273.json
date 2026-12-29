@@ -1,0 +1,25 @@
+{
+ "memo docs": 1,
+ "page": "8ebd52ea55bdfb43154f42bf81d22273",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "client/internal/trayui/describe.go": "4c092f0b7b9d62342c38c3edb8929db8",
+  "client/internal/trayui/icons.go": "864899f84d4d2670dca4d3f3e6c35e1f",
+  "client/tray.go": "2e63cf5038d9a296207adeea72955f9c",
+  "internal/prefs/prefs.go": "cdd34c7b24f99efecd06dd6ed9d584ba",
+  "web/src/components/ClientChrome.tsx": "6d012e47d57dad7d85616d12f68f9613",
+  "web/src/components/GetApp.tsx": "11cf9229fcc8cf0a4dca6c2e97dac2b3",
+  "web/src/components/IdentityChrome.tsx": "66bb2fbe8bd4f51313854ddabc84a851"
+ },
+ "title": "Using the desktop app and your Ourchive identity",
+ "describes": [
+  "client/internal/trayui/describe.go",
+  "client/internal/trayui/icons.go",
+  "client/tray.go",
+  "internal/prefs/prefs.go",
+  "web/src/components/ClientChrome.tsx",
+  "web/src/components/GetApp.tsx",
+  "web/src/components/IdentityChrome.tsx"
+ ],
+ "mark": "0e8faa2ee8469192e8160809b60078e9"
+}

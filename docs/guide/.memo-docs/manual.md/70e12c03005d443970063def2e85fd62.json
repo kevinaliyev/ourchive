@@ -1,0 +1,19 @@
+{
+ "memo docs": 1,
+ "page": "70e12c03005d443970063def2e85fd62",
+ "commit": "8463a33516755743de8b3b69bb7231c695c0baf6",
+ "files": {
+  "web/src/components/ClientChrome.tsx": "6d012e47d57dad7d85616d12f68f9613",
+  "web/src/components/ContributionView.tsx": "ec1dc9682df46aea8ee46c57486b1235",
+  "web/src/components/HostHealthView.tsx": "9c597328c796710f78fee8ff27abef7e",
+  "web/src/components/ReconnectChoice.tsx": "ebd06b3720452ed552afebe60e699ac3"
+ },
+ "title": "Sharing folders from your computer",
+ "describes": [
+  "web/src/components/ClientChrome.tsx",
+  "web/src/components/ContributionView.tsx",
+  "web/src/components/HostHealthView.tsx",
+  "web/src/components/ReconnectChoice.tsx"
+ ],
+ "mark": "37c8b0b3593eaebc28a706a5a18f66f1"
+}
