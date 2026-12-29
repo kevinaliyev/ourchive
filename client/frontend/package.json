@@ -3,9 +3,9 @@
   "private": true,
   "description": "Wails looks for a frontend/ package; this one builds ../../web in client mode into ./dist.",
   "scripts": {
-    "postinstall": "npm --prefix ../../web install",
-    "build": "npm --prefix ../../web run build:client",
-    "build:dev": "npm --prefix ../../web run build:client -- --minify false --sourcemap",
-    "dev": "npm --prefix ../../web run dev:client --"
+    "postinstall": "node ./run-web.mjs install",
+    "build": "node ./run-web.mjs run build:client",
+    "build:dev": "node ./run-web.mjs run build:client -- --minify false --sourcemap",
+    "dev": "node ./run-web.mjs run dev:client --"
   }
 }
